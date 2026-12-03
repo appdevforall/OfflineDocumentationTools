@@ -188,8 +188,15 @@ def _search_params(term: str) -> tuple[str, ...]:
 # tooltips are in the keyed tables and every Templates row is Brotli-compressed against
 # CompressionDictionary, with no per-row marker (ADFA-6740); below it, the 2.x tables
 # and plain templates. Both are read and written.
-SUPPORTED_DATABASE_MAJOR_VERSION = 3
+#
+# From BLOCKS_SCHEMA_MAJOR_VERSION on (ADFA-6683, scripts/store_pages_in_blocks.py) a
+# page may be stored in a ContentBlocks block, located by its ContentBlockItems row,
+# with its Content row's content empty. Blocks are read only from a database declaring
+# it, as the app reads them; a delete or overwrite drops the page's item, so an edited
+# page leaves its block and is stored as a row again (ADFA-6807).
+SUPPORTED_DATABASE_MAJOR_VERSION = 4
 KEYED_SCHEMA_MAJOR_VERSION = 3
+BLOCKS_SCHEMA_MAJOR_VERSION = 4
 
 
 def database_major_version(db_path: Path) -> int | None:
@@ -225,6 +232,43 @@ def _is_keyed(conn: sqlite3.Connection) -> bool:
     compressed templates (ADFA-6740)."""
     major = _declared_major(conn)
     return major is not None and major >= KEYED_SCHEMA_MAJOR_VERSION
+
+
+def _reads_blocks(conn: sqlite3.Connection) -> bool:
+    """Whether the database declares schema 4 or later, whose pages may be in blocks (ADFA-6683)."""
+    major = _declared_major(conn)
+    return major is not None and major >= BLOCKS_SCHEMA_MAJOR_VERSION
+
+
+def _has_block_items(conn: sqlite3.Connection) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ContentBlockItems'"
+    ).fetchone() is not None
+
+
+def _blocked_item(conn: sqlite3.Connection, db_path: Path, path: str) -> bytes | None:
+    """A blocked page's bytes -- decoded, before any template, as its row held them
+    before it was blocked -- or None when the page is stored as a row."""
+    if not _reads_blocks(conn):
+        return None
+    row = conn.execute(
+        """
+        SELECT b.data, i.offset, i.length
+        FROM "Content" c
+        JOIN ContentBlockItems i ON i.contentId = c.id
+        JOIN ContentBlocks b ON b.id = i.blockId
+        WHERE c.path = ?
+        """,
+        (path,),
+    ).fetchone()
+    if row is None:
+        return None
+    data, offset, length = row
+    # ponytail: decodes the whole block (up to 4 MiB) per page; cache decoded blocks if previews feel slow.
+    item = _template_brotli(db_path, data, "-d")[offset : offset + length]
+    if len(item) != length:
+        raise RuntimeError(f"{path}'s block is shorter than its item ({offset} + {length} bytes)")
+    return item
 
 
 def _tooltip_sql(conn: sqlite3.Connection, sql: str) -> str:
@@ -421,6 +465,13 @@ def get_html_anchors_for_path(db_path: Path, base_path: str) -> list[str]:
             base_row = cur.fetchone()
             if base_row is None or base_row[1] != "text/html":
                 return []
+            try:
+                blocked = _blocked_item(conn, db_path, base_path)
+            except (BrotliCliMissing, RuntimeError) as exc:
+                print(f"error: cannot read {base_path!r}: {exc}", file=sys.stderr)
+                return []
+            if blocked is not None:
+                return extract_html_anchors(blocked)
             compression = base_row[2]
             parts: list[bytes] = [base_row[0]]
             n = 1
@@ -641,10 +692,24 @@ def format_bytes(n: int) -> str:
 
 
 def get_paths_with_sizes(db_path: Path) -> list[tuple[str, int]]:
-    """Return [(path, byte_size), ...] for every Content row."""
+    """Return [(path, byte_size), ...] for every Content row: the bytes it is stored in.
+    A blocked page (schema 4) counts its share of its compressed block, in proportion
+    to its decoded length, so a block's pages add up to the block."""
     with sqlite3.connect(db_path) as conn:
-        cur = conn.execute('SELECT path, LENGTH(content) FROM "Content"')
-        return cur.fetchall()
+        if not _reads_blocks(conn):
+            return conn.execute('SELECT path, LENGTH(content) FROM "Content"').fetchall()
+        return conn.execute(
+            """
+            SELECT c.path, COALESCE(s.share, LENGTH(c.content))
+            FROM "Content" c
+            LEFT JOIN (
+                SELECT i.contentId,
+                       i.length * LENGTH(b.data) / SUM(i.length) OVER (PARTITION BY i.blockId) AS share
+                FROM ContentBlockItems i
+                JOIN ContentBlocks b ON b.id = i.blockId
+            ) s ON s.contentId = c.id
+            """
+        ).fetchall()
 
 
 def build_content_tree(rows: list[tuple[str, int]]) -> dict:
@@ -864,6 +929,13 @@ def fetch_content_for_path(
             if base_row is None:
                 return None
             mime = base_row[1]
+            try:
+                blocked = _blocked_item(conn, db_path, base_path)
+            except (BrotliCliMissing, RuntimeError) as exc:
+                print(f"error: cannot read {base_path!r}: {exc}", file=sys.stderr)
+                return None
+            if blocked is not None:
+                return blocked, mime
             compression = base_row[2]
             parts: list[bytes] = [base_row[0]]
             n = 1
@@ -1578,17 +1650,17 @@ def decompress_brotli(data: bytes, db_path: Path) -> bytes:
 def _template_brotli(db_path: Path, data: bytes, *args: str) -> bytes:
     """Run the brotli CLI against db_path's dictionary, as migrate_tooltip_schema.py's
     DictionaryCodec does. Templates have no plain fallback: in schema 3 every one is
-    compressed (ADFA-6740)."""
+    compressed (ADFA-6740), and neither do schema 4's blocks (ADFA-6683)."""
     dictionary_data = get_compression_dictionary(db_path, strict=True)
     if dictionary_data is None:
-        raise RuntimeError(f"{db_path} declares schema 3 but has no CompressionDictionary to decode its templates")
+        raise RuntimeError(f"{db_path} declares schema 3 or later but has no CompressionDictionary to decode with")
     dict_path = _dictionary_temp_path(db_path, dictionary_data)
     result = subprocess.run(
         [_find_brotli_cli(), "-D", str(dict_path), *args, "-c"],
         input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
     )
     if result.returncode != 0:
-        raise RuntimeError(f"brotli failed on a template: {result.stderr.decode(errors='replace').strip()}")
+        raise RuntimeError(f"brotli failed: {result.stderr.decode(errors='replace').strip()}")
     return result.stdout
 
 
@@ -1672,13 +1744,25 @@ def _logical_base(path: str) -> str:
 def _delete_content_by_ids(
     conn: sqlite3.Connection, row_ids: list[int]
 ) -> None:
-    """Bulk-delete Content rows by id, chunked under the SQL parameter ceiling."""
+    """Bulk-delete Content rows by id, chunked under the SQL parameter ceiling.
+    A blocked page's ContentBlockItems row goes with it (schema 4), so no item names a
+    deleted row; its bytes stay in the block, unreferenced, until
+    _drop_unreferenced_blocks removes a block with no items left."""
+    has_items = _has_block_items(conn)
     for batch in _chunked(row_ids, SQL_PARAM_BATCH):
         placeholders = ",".join("?" * len(batch))
+        if has_items:
+            conn.execute(f"DELETE FROM ContentBlockItems WHERE contentId IN ({placeholders})", batch)
         conn.execute(
             f'DELETE FROM "Content" WHERE id IN ({placeholders})',
             batch,
         )
+
+
+def _drop_unreferenced_blocks(conn: sqlite3.Connection) -> None:
+    """Delete every ContentBlocks block no ContentBlockItems row points into any more."""
+    if _has_block_items(conn):
+        conn.execute("DELETE FROM ContentBlocks WHERE id NOT IN (SELECT blockId FROM ContentBlockItems)")
 
 
 def prescan_content_import(
@@ -1826,11 +1910,7 @@ def import_content_files(
         # large orphan list still shows the bar advancing.
         deleted_so_far = 0
         for batch in _chunked(orphan_ids, SQL_PARAM_BATCH):
-            placeholders = ",".join("?" * len(batch))
-            conn.execute(
-                f'DELETE FROM "Content" WHERE id IN ({placeholders})',
-                batch,
-            )
+            _delete_content_by_ids(conn, batch)
             deleted_so_far += len(batch)
             _report("delete", deleted_so_far, delete_total)
         orphans_deleted = delete_total
@@ -1878,6 +1958,7 @@ def import_content_files(
                 adds_done += 1
                 _report("add", adds_done, add_total)
 
+        _drop_unreferenced_blocks(conn)
         conn.commit()
 
     update_last_change(db_path, documentation_set, user_name)

@@ -169,9 +169,9 @@ edit that database** — it contains no part of the production Android app itsel
 > declaring 3, and refuses one that already has the tables); `remint_dictionary.py` and
 > `verify_remint_dictionary.py`, which recompress and compare `Content` rows and templates, not
 > blocks (they also refuse a file holding `ContentBlocks` or `ContentBlockItems`, whatever it
-> declares); `populate_db.py`, `sync_javadoc_json_to_db.py`, `load_android_json_db.py` and
-> `docdb-studio`, which refuse a major above 3; and `android_pages_to_templates.py` and
-> `trim_kotlin_json.py`, which refuse 3 or later.
+> declares); `populate_db.py`, `sync_javadoc_json_to_db.py` and `load_android_json_db.py`, which
+> refuse a major above 3; and `android_pages_to_templates.py` and `trim_kotlin_json.py`, which refuse 3
+> or later. `docdb-studio` reads and edits 4.x (below).
 >
 > No other step that reads or writes `Content` knows blocks or refuses 4.x. Two read the version:
 > `drop_unread_rows.py`, only to know that templates are compressed from 3 on, and
@@ -221,13 +221,14 @@ edit that database** — it contains no part of the production Android app itsel
 > - works on 4.x: `rebuild_database.py --pack Templates,Content,ContentBlocks` (run: it renumbers the
 >   blocks, follows `ContentBlockItems.blockId` and `contentId`, and keeps the declared 4.0.0).
 >
-> `docdb-studio` (ADFA-6807) refuses a major above 3 (`SUPPORTED_DATABASE_MAJOR_VERSION = 3`,
-> `docdb_studio.py:191`, checked at `:5220-5221`), and nothing in it mentions `ContentBlocks` or
-> `ContentBlockItems`: reading a page (`fetch_content_for_path`, `get_html_anchors_for_path`), listing
-> sizes (`get_paths_with_sizes`, `LENGTH(content)`), deleting rows (`_delete_content_by_ids`) and the
-> import's orphan pass all treat `Content.content` as the page, so a blocked page would read as empty
-> and a delete or overwrite would orphan its `ContentBlockItems` row. DocDB Studio has to gain block
-> support before the Drive copy is upgraded, or the team cannot edit the master.
+> `docdb-studio` (ADFA-6807) opens a database declaring up to 4. From 4 on it reads a page from its
+> block when the page has a `ContentBlockItems` row (preview server, anchor lookup), and counts a
+> blocked page's size as its share of the compressed block, by decoded length. Deleting or
+> overwriting a page (the import's orphan pass and its overwrites) deletes the page's
+> `ContentBlockItems` row with it and then every block no item points into, so an edited page leaves
+> its block and is stored as a row again; the bytes it held in a block that other pages still use stay
+> there, unreferenced, until the blocks are rebuilt. An import replaces a whole top-level folder, so
+> in practice every block under it goes. Tooltips and templates are as in 3.0.0.
 >
 > The ship-time steps all run before the blocks step on the copy that ships, and must never run after it
 > there. They also run on the Drive master, which is 4.0.0 from the upgrade, and these three do so
