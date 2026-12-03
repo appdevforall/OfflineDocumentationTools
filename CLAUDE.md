@@ -219,7 +219,9 @@ edit that database** — it contains no part of the production Android app itsel
 >   (it checks that every blocked row is empty), and a page that has grown past one row is deleted and
 >   re-inserted under a new id (`:152-160`), which orphans its `ContentBlockItems` row;
 > - works on 4.x: `rebuild_database.py --pack Templates,Content,ContentBlocks` (run: it renumbers the
->   blocks, follows `ContentBlockItems.blockId` and `contentId`, and k> `docdb-studio` (ADFA-6807) opens a database declaring up to 4. From 4 on it reads a page from its
+>   blocks, follows `ContentBlockItems.blockId` and `contentId`, and keeps the declared 4.0.0).
+>
+> `docdb-studio` (ADFA-6807) opens a database declaring up to 4. From 4 on it reads a page from its
 > block when the page has a `ContentBlockItems` row (preview server, anchor lookup), and counts a
 > blocked page's size as its share of the compressed block, by decoded length. Deleting or
 > overwriting a page (the import's orphan pass and its overwrites) deletes the page's
@@ -227,7 +229,6 @@ edit that database** — it contains no part of the production Android app itsel
 > its block and is stored as a row again; the bytes it held in a block that other pages still use stay
 > there, unreferenced, until the blocks are rebuilt. An import replaces a whole top-level folder, so
 > in practice every block under it goes. Tooltips and templates are as in 3.0.0.
-eam cannot edit the master.
 >
 > The ship-time steps all run before the blocks step on the copy that ships, and must never run after it
 > there. They also run on the Drive master, which is 4.0.0 from the upgrade, and these three do so
