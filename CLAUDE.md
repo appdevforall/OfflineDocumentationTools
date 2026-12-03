@@ -179,7 +179,7 @@ to the schema above:
 
 | Piece | What it thinks the schema is | Consequence |
 | --- | --- | --- |
-| `scripts/DocumentationDatabase.py` (used by `scripts/ingest.py`, and hence by `.github/workflows/publish-doc-db.yaml`) | `Content` / `Languages` / `ContentTypes` only, plus an optional `ide_tooltip_table`. Its constructor explicitly **raises `ValueError`** if it opens a DB containing any table outside that whitelist. | **This will refuse to open the current production `documentation.db` at all** — it will list `Tooltips`, `TooltipCategories`, `TooltipButtons`, `TooltipButtonNumbers`, `LastChange`, `Templates`, `BookCategories`, `Bookshelf`, and every `PUCC_*` table as "unexpected." This is the single biggest blocker to reusing this script as-is. |
+| `scripts/DocumentationDatabase.py` (used by `scripts/ingest.py`) | `Content` / `Languages` / `ContentTypes` only, plus an optional `ide_tooltip_table`. Its constructor explicitly **raises `ValueError`** if it opens a DB containing any table outside that whitelist. | **This will refuse to open the current production `documentation.db` at all** — it will list `Tooltips`, `TooltipCategories`, `TooltipButtons`, `TooltipButtonNumbers`, `LastChange`, `Templates`, `BookCategories`, `Bookshelf`, and every `PUCC_*` table as "unexpected." This is the single biggest blocker to reusing this script as-is. |
 | `docdb-studio/SCHEMA.md` / `AGENTS.md` (states the schema is "locked," no migrations) | `Content` (no `templateId`, no `UNIQUE(path)`), `Tooltips`, `TooltipButtons`, `TooltipCategories`, `TooltipButtonNumbers`, `LastChange` (with a *different* shape: `documentationSet`/`changeTime`/`who` — this part does match current), plus a legacy `ide_tooltip_table`. Missing `templateId`, `Templates`, `BookCategories`, `Bookshelf`, `PUCC_*`. | Closest of the three documented schemas to reality, but still out of date. `docdb_studio.py`'s own "never change the schema" policy is itself now stale, since the live schema has already changed underneath it. |
 | `check-tools/README.md`'s embedded schema (and by extension the mental model behind `check-tools/db_health_checker.py`) | `Content` (no `templateId`, no `UNIQUE(path)`), `Tooltips`, `TooltipButtons`, `TooltipCategories`, `TooltipButtonNumbers`, and a *third* variant of `LastChange` (`now`/`who`). No `Templates`/`Bookshelf`/`BookCategories`/`PUCC_*`. | The health checker's required-table check still passes (it only checks that its known tables exist, not that no others do). Since `Bookshelf`/`BookCategories` are written outside this repo (see above) and check-tools reads no `Templates`, this is not being treated as something to fix right now. |
 
@@ -193,14 +193,14 @@ worth being deliberate about which one is current:
 - A **legacy flat** format, a single `ide_tooltip_table(tooltipCategory, tooltipTag,
   tooltipSummary, tooltipDetail, tooltipButtons)` table (button data packed as a JSON string in
   one column) — written by `scripts/tooltips.py` (`TooltipDatabase`, driven by
-  `scripts/import_tooltips.py` from `SourceDocs/Tooltips/tooltips.xlsx`) and by
-  `scripts/load_android_data.py` (fed by pickle files that `scripts/android_tooltips.py` /
-  `scripts/java_tooltips.py` scrape from Android/Java HTML doc trees). **`ide_tooltip_table` does
-  not exist in the current production schema at all.**
+  `scripts/import_tooltips.py` from `SourceDocs/Tooltips/tooltips.xlsx`), and formerly by
+  `scripts/java_tooltips.py` and `scripts/load_android_data.py`, which were deleted on 2026-12-03
+  (ADFA-3773) together with `.github/workflows/publish-doc-db.yaml`, the only workflow that ran them.
+  **`ide_tooltip_table` does not exist in the current production schema at all** (dropped, ADFA-3773).
 
 **`ide_tooltip_table` is officially dead (confirmed by Alex).** That means the entire chain that
-targets it — `scripts/tooltips.py`, `scripts/import_tooltips.py`, `scripts/android_tooltips.py`,
-`scripts/java_tooltips.py`, `scripts/android_html_page.py`, and `scripts/load_android_data.py` — is
+targets it — `scripts/tooltips.py`, `scripts/import_tooltips.py`, `scripts/android_tooltips.py` and
+`scripts/android_html_page.py` (`java_tooltips.py` and `load_android_data.py` are deleted) — is
 **deprecated legacy code**. It's left in the repo for reference/history, but none of it should be
 extended or relied on, and none of it writes to a table the shipped app or `docdb-studio` actually
 uses. Any future Android/Java tooltip work should target the normalized `Tooltips` /
@@ -226,8 +226,8 @@ shape: every tool here reads and writes that, and only the shipped copy holds th
   `.github/workflows/docdb-regression-test.yaml`, which runs it daily against the production DB on
   Drive.
 - **`scripts/`** — the original CLI toolbox. Live/current: `DocumentationDatabase.py` (Content
-  ingestion — see whitelist issue above), `ingest.py` (thin CLI over it, used by
-  `publish-doc-db.yaml`), `TooltipManager.py` (CSV ⇄ normalized-Tooltips round-trip),
+  ingestion — see whitelist issue above), `ingest.py` (thin CLI over it; no
+  workflow runs it since `publish-doc-db.yaml` was removed), `TooltipManager.py` (CSV ⇄ normalized-Tooltips round-trip),
   `create_empty_database.py`, `list_database_documents.py`, `trim_kotlin_json.py` (drops what
   `layout.pebble` never shows from the Kotlin API pages' JSON; its T03 cuts member summaries to their
   first paragraph, which changes pages, and T02 drops per-platform text no page shows; no dictionary
@@ -278,8 +278,7 @@ shape: every tool here reads and writes that, and only the shipped copy holds th
   which reads scripts without searching them, so this step refuses a sprite that names anything
   outside the page.
   **Deprecated/dead** (target the removed `ide_tooltip_table` — see above, kept for reference
-  only): `tooltips.py`, `import_tooltips.py`, `android_tooltips.py`, `java_tooltips.py`,
-  `android_html_page.py`, `load_android_data.py`.
+  only): `tooltips.py`, `import_tooltips.py`, `android_tooltips.py`, `android_html_page.py`.
 - **`scripts/hm_pages_to_templates.py`** - stores the Help+Manual topic pages under `i/` as JSON
   plus one Pebble template derived from the pages themselves (`helpmanual-topic.peb`), after
   rendering every page back byte for byte with the app's engine (`scripts/hm_render_check/`,
@@ -328,7 +327,7 @@ shape: every tool here reads and writes that, and only the shipped copy holds th
 - **`ProcessDocs/`** — HTML-processing pipelines that predate the "build docs as JSON" goal:
   `ProcessKotlinDocs/` (turns Kotlin's HTML doc export into a self-contained HTML set + table of
   contents, used by `.github/workflows/automate-kotlin.yaml`), `ProcessAndroidDevSite/`, `AndroidDocs/`
-  (holds `android-tooltips.pkl`, the pickle consumed by the now-deprecated `load_android_data.py`),
+  (holds `android-tooltips.pkl`, the pickle the deleted `load_android_data.py` read),
   `ProcessPDFs/`.
 - **`SourceDocs/`** — raw inputs: `KotlinDocs/html`, `JavaDocs/html` + `java_keywords.html`,
   `Tooltips/tooltips.xlsx`, `KotlinDocs/kotlin-spec.pdf`.
@@ -336,8 +335,7 @@ shape: every tool here reads and writes that, and only the shipped copy holds th
   notebooks and one-off scripts for doc-set size analysis, image/PNG compression experiments, and a
   one-time AndroidX tooltip import (ADFA-1419). Not part of the critical build path.
 - **`.github/workflows/`** — `automate-kotlin.yaml` (tag-triggered, builds the
-  Kotlin HTML doc bundle as a GitHub release asset), `publish-doc-db.yaml` (tag-triggered, runs the
-  `scripts/ingest.py` pipeline and releases the resulting `.sqlite`), `docdb-regression-test.yaml`
+  Kotlin HTML doc bundle as a GitHub release asset), `docdb-regression-test.yaml`
   (daily cron, downloads the production DB from Google Drive via WIF and runs
   `check-tools/main.py` against it), `build-kotlin-docs.yaml` and its local-filesystem counterpart
   `build-kotlin-docs-local.yaml` (manual dispatch, the five-step Kotlin docs pipeline — these two
@@ -363,5 +361,5 @@ isn't lost:
 
 The one piece of this document that still describes an *active* problem rather than a settled
 scope boundary is `scripts/DocumentationDatabase.py`'s hard failure on unrecognized tables (see the
-table above) — that will need to be addressed before `scripts/ingest.py` /
-`publish-doc-db.yaml` can run against a current-schema database.
+table above) — that will need to be addressed before `scripts/ingest.py` can run against a
+current-schema database.
