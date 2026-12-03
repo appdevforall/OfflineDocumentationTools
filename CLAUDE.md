@@ -99,8 +99,8 @@ edit that database** — it contains no part of the production Android app itsel
 > `docdb-regression-test.yaml` run selects `TooltipButtons.uri` and `Tooltips.detail`),
 > `sync_kdoc_json_to_db.py` (step 5 of `build-kotlin-docs.yaml`) and `TooltipManager.py`. Until they
 > catch up the step runs on the copy that ships, after all of them, and never on the master
-> database they edit; nothing converts 3.0 back. (The Drive master will itself become 4.0.0, which
-> includes 3.0.0: "Schema 4.0.0" below.) It needs the `brotli` CLI on PATH.
+> database they edit; nothing converts 3.0 back. (The Drive master does not become 4.0.0: "Schema
+> 4.0.0" below.) It needs the `brotli` CLI on PATH.
 >
 > In the 3.0 shape `Tooltips.id` must be unique and name a `TooltipTexts` row: a writer takes the
 > id its `TooltipTexts` insert hands out, never one of its own. Nothing enforces it (a `UNIQUE (id)`
@@ -152,18 +152,15 @@ edit that database** — it contains no part of the production Android app itsel
 > bytes larger), against a 0.33 MB spread between re-mint seeds; `remint_dictionary.py`'s docstring
 > has the figures.
 >
-> **The Google Drive master database the documentation team edits will become 4.0.0 and will never go
-> back to 3.x**, but not yet. The master is 2.x: `migrate_tooltip_schema.py` runs only on the copy
-> that ships (above). The order above starts from a 2.x copy: the Kotlin trim and the `a/`
-> pages-to-templates step refuse a file declaring 3 or later, `migrate_tooltip_schema.py` converts
-> only 2.x, and the re-mint, its verify and the blocks step refuse 4.x. Nothing converts 3.0 back to
-> 2.x, so the order cannot start from a 4.x master, even with its blocks turned back into rows.
-> ADFA-6871 settles how a 4.x master is built into a copy that ships (which steps run, on what, and
-> in what order), and the master is not upgraded before it does. ADFA-6872 teaches the re-mint, its
-> verify and the blocks step 4.x. From the upgrade on, every tool below that does not refuse 4.x runs
-> on a blocked database. None of them may be left as it is when the Drive copy is upgraded: each must be fixed or
-> guarded first, as ADFA-6806 (the docs pipeline scripts), ADFA-6807 (DocDB Studio) and ADFA-6808
-> (check-tools) track.
+> **The Google Drive master database the documentation team edits does not become 4.0.0** (decided
+> 2026-12-03, reversing the decision of 2026-10-28). Only the copy that ships gets blocks: the blocks
+> step runs on it after the re-mint and its verify, just before the pack (ADFA-6888). So DocDB Studio
+> and the pipelines that write the master never meet a block, and the re-mint, its verify and the
+> blocks step only ever see a file declaring 3. ADFA-6871 tracks running the whole ship-time order on
+> every release from the master; for that, the Kotlin trim and the `a/` pages-to-templates step,
+> which refuse a file declaring 3 or later, have to learn compressed templates. The tools below that
+> do not refuse 4.x must still never be pointed at a copy that ships: ADFA-6806 gives them one shared
+> guard that refuses a blocked file, writing nothing.
 >
 > Which tools refuse 4.x, writing nothing: `store_pages_in_blocks.py` itself (it runs on a file
 > declaring 3, and refuses one that already has the tables); `remint_dictionary.py` and
@@ -226,18 +223,17 @@ edit that database** — it contains no part of the production Android app itsel
 > `ContentBlockItems`: reading a page (`fetch_content_for_path`, `get_html_anchors_for_path`), listing
 > sizes (`get_paths_with_sizes`, `LENGTH(content)`), deleting rows (`_delete_content_by_ids`) and the
 > import's orphan pass all treat `Content.content` as the page, so a blocked page would read as empty
-> and a delete or overwrite would orphan its `ContentBlockItems` row. DocDB Studio has to gain block
-> support before the Drive copy is upgraded, or the team cannot edit the master.
+> and a delete or overwrite would orphan its `ContentBlockItems` row. The master stays below 4.0.0, so
+> Studio needs no block support: its refusal of major 4 is enough.
 >
 > The ship-time steps all run before the blocks step on the copy that ships, and must never run after it
-> there. They also run on the Drive master, which is 4.0.0 from the upgrade, and these three do so
-> without refusing: `migrate_content_to_dictionary_brotli.py`, `insert_optimized_media.py` and
-> `sync_kdoc_json_to_db.py`, with the results above. They must be fixed or guarded (ADFA-6806) before the
-> Drive copy is upgraded.
+> there. Three tools that also write the Drive master would not refuse a blocked file:
+> `migrate_content_to_dictionary_brotli.py`, `insert_optimized_media.py` and `sync_kdoc_json_to_db.py`,
+> with the results above. The master stays below 4.0.0, so this matters only if one is run on a copy
+> that ships; ADFA-6806's shared guard makes them refuse it.
 >
 > Release order: a 4.0.0 database goes to dev-assets or Drive only once the app's block reader is on
-> CodeOnTheGo's `stage`, and the Drive master is upgraded only after ADFA-6871, ADFA-6806, ADFA-6807
-> and ADFA-6808 are done. Builds take whatever dev-assets holds, so an early copy would give every build
+> CodeOnTheGo's `stage`. Builds take whatever dev-assets holds, so an early copy would give every build
 > empty pages. It ships with the 3.0.0 switch or later. An app update never replaces the installed
 > database, so a phone with a 3.x or 2.x file keeps the old read path.
 
@@ -287,7 +283,7 @@ a placeholder.
 
 In a database whose newest `DocumentationDatabaseVersion` row declares major 3 or later, every
 `Templates` row is stored Brotli-compressed against the shared dictionary, with no per-row marker
-(ADFA-3305). Until the Drive master is upgraded to 4.0.0 ("Schema 4.0.0" above), only the ship-time copy is converted; the master database the tools here edit keeps
+(ADFA-3305). Only the ship-time copy is converted; the master database the tools here edit keeps
 plain templates. `remint_dictionary.py` and `verify_remint_dictionary.py` read the version the way
 the app does: from major 3 on they sample, recompress and verify the templates together with the
 `Content` rows, and below it they leave the templates exactly as stored. From major 4 on (content
