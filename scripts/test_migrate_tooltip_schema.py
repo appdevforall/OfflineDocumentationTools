@@ -493,6 +493,40 @@ def test_reads_the_newest_version_row_as_the_app_does(tmp_path):
                     "VALUES (1, 0, 0, 'later', 'downgrade', '2999-01-01')")
 
 
+# A version table whose major column has no type affinity keeps a major written as text as text, and
+# one written as a number as a number. The app reads either as a number (SQLite converts it), so this
+# step must act on '2' as it does on 2.
+TEXT_MAJOR_SCHEMA = OLD_SCHEMA.replace("major      INT NOT NULL", "major      NOT NULL")
+
+
+def test_a_major_stored_as_text_converts_like_a_number(tmp_path):
+    # '2' != 2 refused it with "declares major 2; this step converts 2 to 3".
+    db = _database(tmp_path, TEXT_MAJOR_SCHEMA, major="2")
+    code, out, err = _run(db)
+    assert code == 0, (out, err)
+    assert _query(db, "SELECT CAST(major AS INTEGER), minor, patch, who FROM DocumentationDatabaseVersion "
+                      "ORDER BY changeTime DESC, rowid DESC LIMIT 1") == [(3, 0, 0, "ADFA-3305")]
+
+
+def test_a_major_stored_as_text_is_refused_like_a_number(tmp_path):
+    # A converted file whose newest row declares '2': the check's `major < TO_MAJOR` raised a TypeError.
+    # Converted from a major stored as a number, so only the converted-file check reads text.
+    db = _database(tmp_path, TEXT_MAJOR_SCHEMA, major=2)
+    assert _run(db)[0] == 0
+    for backup in _backups(db):
+        backup.unlink()
+    conn = sqlite3.connect(db)
+    conn.execute("INSERT INTO DocumentationDatabaseVersion (major, minor, patch, who, comment, changeTime) "
+                 "VALUES ('2', 0, 0, 'populate_db', 'later', '2999-01-01')")
+    conn.commit()
+    conn.close()
+    sha = _sha(db)
+    code, out, err = _run(db)
+    assert code == 1, (out, err)
+    assert "already in the new shape, but DocumentationDatabaseVersion declares major 2" in err, err
+    assert _sha(db) == sha and _backups(db) == []
+
+
 def test_refuses_another_index_on_the_tooltip_tables(tmp_path):
     _assert_refused(tmp_path, "index TooltipsBySummary on Tooltips, which the conversion would drop",
                     "CREATE INDEX TooltipsBySummary ON Tooltips (summary)")

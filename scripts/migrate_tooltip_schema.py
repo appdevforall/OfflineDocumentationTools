@@ -481,8 +481,11 @@ def schema_state(conn) -> str:
     raise Refused(f"the tooltip tables are in neither the old nor the new shape: {found}")
 
 
-def newest_major(conn):
-    """The newest DocumentationDatabaseVersion row's major, as the app reads it; raises Refused if there is none."""
+def newest_major(conn) -> int:
+    """The newest DocumentationDatabaseVersion row's major, as the app reads it; raises Refused if there is none.
+
+    As an int, as the other tools' copies return it: a major stored as text ('2') would otherwise be
+    refused as unequal to 2, and fail the converted file's `major < TO_MAJOR` with a TypeError."""
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'DocumentationDatabaseVersion'"
                         ).fetchone():
         raise Refused("no DocumentationDatabaseVersion table")
@@ -490,7 +493,7 @@ def newest_major(conn):
                        ).fetchone()
     if row is None:
         raise Refused("DocumentationDatabaseVersion is empty")
-    return row[0]
+    return int(row[0])
 
 
 def problems(conn) -> list:
@@ -606,10 +609,12 @@ def convert(conn) -> list:
     return dropped
 
 
-def declare_version(conn) -> None:
+def declare_version(conn, major: int = TO_MAJOR, who: str = WHO, comment: str = COMMENT) -> None:
+    """Replaces every DocumentationDatabaseVersion row with one declaring major.0.0. scripts/store_pages_in_blocks.py
+    declares 4.0.0 with it."""
     conn.execute("DELETE FROM DocumentationDatabaseVersion")
     conn.execute("INSERT INTO DocumentationDatabaseVersion (major, minor, patch, who, comment) VALUES (?, 0, 0, ?, ?)",
-                 (TO_MAJOR, WHO, COMMENT))
+                 (major, who, comment))
 
 
 def run(cfg: dict) -> int:
