@@ -112,6 +112,25 @@ test('render: a project can set its own frame rate and website', () => {
   assert.match(go({ fps: 31 }).r.stderr, /"fps" must be one of: 7, 10, 15, 30/);
 });
 
+test('render: --youtube makes a separate higher-quality copy', () => {
+  recording('yt.mkv', 1, 2);
+  const p = path.join(tmp, 'yt.json');
+  fs.writeFileSync(p, JSON.stringify({ product: 'cogo', title: 'T', subtitle: 'S', fps: 10, segments: [
+    { type: 'step', title: 'T', sentences: [{ caption: 'Go.', audio: 'audio/yt.wav', footage: { file: 'yt.mkv', from: 0, to: 2 } }] }, { type: 'closing' }] }));
+  voice('yt.wav', 1);
+  const go = (...flags) => spawnSync(process.execPath, [path.join(__dirname, 'studio.js'), 'render', p, ...flags], { encoding: 'utf8' });
+  const report = (n) => JSON.parse(fs.readFileSync(path.join(tmp, 'output', `${n}-report.json`), 'utf8'));
+  const value = (n, c) => report(n).checks.find((x) => x.name === c).value;
+  for (const flags of [[], ['--youtube']]) { const r = go(...flags); assert.equal(r.status, 0, r.stdout + r.stderr); }
+  assert.equal(value('yt', 'frame rate'), '10');
+  assert.match(value('yt', 'audio format'), /24000 Hz mono/);
+  assert.equal(value('yt-youtube', 'frame rate'), '30');
+  assert.match(value('yt-youtube', 'audio format'), /48000 Hz stereo/);
+  assert.ok(report('yt-youtube').megabytes > report('yt').megabytes);
+  assert.ok(fs.existsSync(path.join(tmp, 'output', 'yt-youtube.srt')));
+  assert.match(go('--youtub').stderr, /Unknown option: --youtub/);
+});
+
 test('render: missing narration and bad project files are refused with a clear message', () => {
   const p = path.join(tmp, 'bad.json');
   const go = (obj) => { fs.writeFileSync(p, JSON.stringify(obj)); return spawnSync(process.execPath, [path.join(__dirname, 'studio.js'), 'render', p], { encoding: 'utf8' }); };

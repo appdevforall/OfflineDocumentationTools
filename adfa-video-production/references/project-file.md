@@ -45,9 +45,12 @@ Set `at` to just before the change the tap causes, as listed by `inspect`. If it
 
     node studio.js render my-video/video.json --draft
     node studio.js render my-video/video.json
+    node studio.js render my-video/video.json --youtube
 
 The renderer holds the picture or delays the voice to line up taps. It never changes the speed of either.
 
 It writes `video.mp4`, `video.srt`, `video-taps.png` and `video-report.json`. The report records the style version and computer used, the technical checks, and the warnings. Drafts are marked DRAFT on screen.
+
+`--youtube` writes a separate copy, `video-youtube.mp4`, with its own `video-youtube.srt`: 30 frames a second whatever `fps` says, light compression, and 48 kHz stereo sound. Use it only for uploading. YouTube recompresses every video, so uploading the small file would lower the quality without saving viewers any data. Everywhere else, use the normal file.
 
 Only Latin, Greek, Cyrillic and Hebrew letters can be drawn. Chinese, Hindi and Arabic videos need a font added to the kit first.

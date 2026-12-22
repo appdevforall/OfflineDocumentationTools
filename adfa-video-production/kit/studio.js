@@ -8,6 +8,7 @@
  *   node studio.js script <video.json>         write the narration lines to generate, with their file names
  *   node studio.js render <video.json>         build the MP4, SRT, report and tap check sheet
  *   node studio.js render <video.json> --draft same, with silence where narration is missing, marked DRAFT
+ *   node studio.js render <video.json> --youtube   a separate, higher-quality copy to upload to YouTube
  *
  * Every look and technical setting comes from style.json, so videos match whoever renders them.
  */
@@ -21,7 +22,7 @@ const { width: W, height: H } = STYLE.video;
 let FPS = STYLE.video.fps; // a project file can override it with "fps"
 // Footage is read at this rate whatever the video's own rate, so a slow video still changes screen at the right moment.
 const SOURCE_FPS = 30;
-const RATE = STYLE.audio.sampleRate;
+let RATE = STYLE.audio.sampleRate;
 const T = STYLE.timing;
 const C = STYLE.colors;
 
@@ -536,8 +537,17 @@ function verify(file, tl, silent) {
   return checks.map(([name, value, ok]) => ({ name, value, ok }));
 }
 
-async function render(file, draft) {
+// YouTube recompresses every upload, so its copy is made for quality instead of size. Everything else is the same.
+function useYoutubeSettings() {
+  Object.assign(STYLE.video, STYLE.youtube.video);
+  Object.assign(STYLE.audio, STYLE.youtube.audio);
+  FPS = STYLE.video.fps;
+  RATE = STYLE.audio.sampleRate;
+}
+
+async function render(file, { draft = false, youtube = false } = {}) {
   const p = loadProject(file);
+  if (youtube) useYoutubeSettings(); // after loading: this copy ignores the project's own "fps"
   const warnings = lint(p);
   const missing = loadAudio(p, draft);
   const tl = buildTimeline(p);
@@ -559,7 +569,7 @@ async function render(file, draft) {
   const outDir = p.at('output');
   fs.mkdirSync(outDir, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(outDir, '.work-'));
-  const base = path.join(outDir, p.name + (draft ? '-draft' : ''));
+  const base = path.join(outDir, p.name + (youtube ? '-youtube' : '') + (draft ? '-draft' : ''));
   const live = [];
   let enc;
   try {
@@ -673,7 +683,7 @@ async function render(file, draft) {
     const silent = missing.length === p.segments.reduce((n, s) => n + s.sentences.length, 0) && !p.music;
     const checks = verify(base + '.mp4', tl, silent);
     const megabytes = +(fs.statSync(base + '.mp4').size / 1e6).toFixed(2);
-    const report = { video: path.basename(base) + '.mp4', styleVersion: STYLE.version, fps: FPS, website: p.website || STYLE.products[p.product].website, computer: `${process.platform}-${process.arch}`, node: process.version, draft: !!draft,
+    const report = { video: path.basename(base) + '.mp4', styleVersion: STYLE.version, fps: FPS, website: p.website || STYLE.products[p.product].website, computer: `${process.platform}-${process.arch}`, node: process.version, draft, youtube,
       seconds: +tl.duration.toFixed(2), megabytes, checks, warnings, missingNarration: missing, music: p.music || null };
     fs.writeFileSync(base + '-report.json', JSON.stringify(report, null, 2));
     console.log(`\n${base}.mp4  (${tl.duration.toFixed(1)} s, ${megabytes} MB)`);
@@ -767,8 +777,13 @@ async function main() {
   if (cmd === 'doctor') return doctor();
   if (cmd === 'script' && file) return script(file);
   if (cmd === 'inspect' && file) { loadTools(); return inspect(file); }
-  if (cmd === 'render' && file) { loadTools(); await render(file, rest.includes('--draft')); return; }
-  console.log('Usage: node studio.js doctor | inspect <recording> | script <video.json> | render <video.json> [--draft]');
+  if (cmd === 'render' && file) { loadTools(); 
+    const unknown = rest.filter((a) => a !== '--draft' && a !== '--youtube');
+    if (unknown.length) fail(`Unknown option: ${unknown.join(' ')}. The options are --draft and --youtube.`);
+    await render(file, { draft: rest.includes('--draft'), youtube: rest.includes('--youtube') });
+    return;
+  }
+  console.log('Usage: node studio.js doctor | inspect <recording> | script <video.json> | render <video.json> [--draft] [--youtube]');
   process.exitCode = 2;
 }
 if (require.main === module) main().catch((e) => { console.error(e instanceof UserError ? `\n${e.message}` : e); process.exit(1); });

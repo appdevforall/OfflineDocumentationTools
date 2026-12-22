@@ -17,7 +17,7 @@ Every video must look and sound like the others, whoever makes it and on whateve
 6. **Write the project file and render a draft.** Read `references/project-file.md`. `render --draft` works before any narration exists, so the person can review the pictures before anyone spends voice credits.
 7. **Narrate.** Read `references/narration.md`.
 8. **Render, then check.** Fix every `FAIL`. Resolve each warning or tell the person why it stays. Look at the `-taps.png` sheet: in every picture the cursor must sit on the control being tapped.
-9. **Deliver** the MP4, the SRT with the same name, and any warnings that remain. A person watches the whole video before it is published; say so.
+9. **Deliver** the MP4, the SRT with the same name, and any warnings that remain. If the video is going to YouTube, also render with `--youtube` and deliver that copy for the upload. A person watches the whole video before it is published; say so.
 
 ## Rules that always apply
 
