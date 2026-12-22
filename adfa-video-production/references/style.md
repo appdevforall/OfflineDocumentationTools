@@ -6,7 +6,7 @@ The renderer applies the first table by itself. The rest is up to you.
 
 | | |
 |---|---|
-| Video | 1920x1080, 7 frames a second (`fps` in the project file changes it for one video), H.264, MP4 |
+| Video | 1920x1080, 7 frames a second (`fps` in the project file changes it for one video), H.264, MP4, compressed for small files (CRF 28, a full frame every 10 s) |
 | Sound | AAC mono, 24 kHz, 32 kbit/s, -16.5 LUFS, true peak -1.5 dB; music at one constant level under the voice |
 | Colors and font | Navy #233490, green #00be00, white background, Open Sans |
 | Step frame | Green label, navy title and caption on the left; phone on the right with its status bar cropped; small logo at the bottom left |
@@ -27,6 +27,9 @@ Narration and typing that feel normal to the author are usually too fast for a v
 - After showing code or important text, leave the picture still for a few seconds.
 - In a video with dense content, remind viewers that they can pause it.
 - At most 9 steps. Split anything longer into separate videos that mention each other.
+
+## File size
+Viewers have little storage and bandwidth, so the renderer favors small files, and prints the size of each. The best way to save more is a shorter video. After rendering, look at small text and code in a full-size frame: if it is not sharp, tell the person.
 
 ## Privacy
 Cover Wi-Fi names, accounts, contacts and personal file names with `covers`. They are solid blocks; never use a blur.

@@ -573,7 +573,7 @@ async function render(file, draft) {
 
     const V = STYLE.video;
     enc = spawn(FFMPEG, ['-hide_banner', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', String(FPS), '-i', 'pipe:0', '-i', wav,
-      '-map', '0:v', '-map', '1:a', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-profile:v', 'high', '-preset', V.preset, '-crf', String(V.crf), '-g', String(FPS * 2),
+      '-map', '0:v', '-map', '1:a', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-profile:v', 'high', '-preset', V.preset, '-crf', String(V.crf), '-g', String(FPS * V.keyframeSeconds),
       '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:a', 'aac', '-b:a', STYLE.audio.bitrate, '-ac', String(STYLE.audio.channels), '-ar', String(RATE),
       '-metadata', `title=${p.title}`, '-movflags', '+faststart', '-t', String(tl.duration), base + '.mp4'], { stdio: ['pipe', 'inherit', 'inherit'], windowsHide: true });
     const encDone = new Promise((res) => enc.on('close', res));
@@ -672,10 +672,11 @@ async function render(file, draft) {
     }
     const silent = missing.length === p.segments.reduce((n, s) => n + s.sentences.length, 0) && !p.music;
     const checks = verify(base + '.mp4', tl, silent);
+    const megabytes = +(fs.statSync(base + '.mp4').size / 1e6).toFixed(2);
     const report = { video: path.basename(base) + '.mp4', styleVersion: STYLE.version, fps: FPS, website: p.website || STYLE.products[p.product].website, computer: `${process.platform}-${process.arch}`, node: process.version, draft: !!draft,
-      seconds: +tl.duration.toFixed(2), checks, warnings, missingNarration: missing, music: p.music || null };
+      seconds: +tl.duration.toFixed(2), megabytes, checks, warnings, missingNarration: missing, music: p.music || null };
     fs.writeFileSync(base + '-report.json', JSON.stringify(report, null, 2));
-    console.log(`\n${base}.mp4  (${tl.duration.toFixed(1)} s)`);
+    console.log(`\n${base}.mp4  (${tl.duration.toFixed(1)} s, ${megabytes} MB)`);
     for (const c of checks) console.log(`  ${c.ok ? 'ok  ' : 'FAIL'} ${c.name}: ${c.value}`);
     for (const w of warnings) console.log(`  warning: ${w}`);
     if (missing.length) console.log(`  draft: ${missing.length} narration file(s) missing, silence used`);
