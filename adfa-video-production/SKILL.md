@@ -1,6 +1,6 @@
 ---
 name: adfa-video-production
-description: Produces App Dev for All tutorial videos (Code on the Go, Knowledge to Go, add-ons) from start to finish on Windows, macOS or Linux - sets up the computer and phone, records an Android phone through a folder bridge, writes narration, and renders a finished MP4 with subtitles in the house style. Use whenever someone wants to make, record, narrate, render, fix or set up a tutorial, demo or how-to video of an App Dev for All app, or asks about the video style, the phone bridge, or video settings, even if they do not name this skill.
+description: Produces App Dev for All tutorial videos (Code on the Go, Knowledge to Go, add-ons) from start to finish on Windows, macOS or Linux - sets up the computer and phone, records an Android phone, writes narration, and renders a finished MP4 with subtitles in the house style. Use whenever someone wants to make, record, narrate, render, fix or set up a tutorial, demo or how-to video of an App Dev for All app, or asks about the video style, the phone bridge, or video settings, even if they do not name this skill.
 ---
 
 # App Dev for All video production
@@ -9,7 +9,7 @@ Every video must look and sound like the others, whoever makes it and on whateve
 
 ## Steps
 
-1. **Set up** (once per computer). Read `references/setup.md`. Skip it if `node studio.js doctor` in the person's work folder reports the computer is ready and a bridge ping works.
+1. **Set up** (once per computer). Read `references/setup.md`. Skip it if `node studio.js doctor` in the person's work folder reports the computer is ready and a `ping` works.
 2. **Agree on the video.** Ask for the goal, the audience and a target length. Read `references/style.md`. Get approval of the length before writing a script.
 3. **Learn the app.** Read `references/learn-the-app.md`. Narrate only what was seen on the phone.
 4. **Write the script**, one short sentence per action, and get it approved.
@@ -26,4 +26,4 @@ Every video must look and sound like the others, whoever makes it and on whateve
 - Use a test phone. Taps and typing can do almost anything on an unlocked phone. Never type a real password.
 - Ask before installing, uninstalling or changing settings on a phone.
 - Do not publish or upload a video unless the person asks for that.
-- Do not add actions to the bridge without the person's approval.
+- Operate the phone only through `phone_bridge.js`, even where you could run adb yourself, and do not add actions to it without the person's approval.

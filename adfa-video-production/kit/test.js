@@ -183,16 +183,65 @@ test('bridge: starts on this system, rejects unknown actions, never stores typed
   assert.match(everything, /<13 characters>/);
 });
 
+// Stand-ins for the two tools, with two phones connected.
+const FAKE_ADB = '#!/bin/sh\necho "$@" >> "$(dirname "$0")/adb.txt"\ncase "$*" in devices) printf "List\\nSER1\\tdevice\\nSER2\\tdevice\\n";; *nope*) echo "Error: Activity class does not exist.";; esac\n';
+const FAKE_SCRCPY = '#!/bin/sh\nfor a; do case "$a" in --record=*) f="${a#--record=}";; --version) echo scrcpy 0; exit;; esac; done\necho start > "$f"\ntrap \'echo closed >> "$f"; exit 0\' INT\nwhile :; do sleep 0.1; done\n';
+
+// Claude Code on the person's computer: one command file, one run, no bridge window.
+function direct(fakes = {}) {
+  const dir = fs.mkdtempSync(path.join(tmp, 'direct folder '));
+  fs.copyFileSync(path.join(__dirname, 'phone_bridge.js'), path.join(dir, 'phone_bridge.js'));
+  for (const [n, body] of Object.entries(fakes)) fs.writeFileSync(path.join(dir, n), body, { mode: 0o755 });
+  fs.mkdirSync(path.join(dir, 'bridge', 'direct'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'bridge', 'devices.json'), '{"a":"SER1","b":"SER2"}');
+  const go = (id, command) => {
+    if (command) fs.writeFileSync(path.join(dir, 'bridge', 'direct', `${id}.json`), JSON.stringify(command));
+    const r = spawnSync(process.execPath, ['phone_bridge.js', 'run', id], { cwd: dir, encoding: 'utf8', timeout: 60000 });
+    return { status: r.status, out: JSON.parse(r.stdout) };
+  };
+  return { dir, go };
+}
+
+test('direct: runs one command file, rejects unknown actions, never stores typed text', () => {
+  const { dir, go } = direct();
+  const bad = go('d1', { actions: [{ do: 'shell', cmd: 'rm' }] });
+  assert.equal(bad.status, 1);
+  assert.match(bad.out.error, /unknown action/);
+  const good = go('d2', { auto_screenshot: false, actions: [{ do: 'wait', ms: 1 }] });
+  assert.equal(good.status, 0, JSON.stringify(good.out));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'bridge', 'results', 'd2.json'), 'utf8')), good.out);
+  assert.equal(go('d3', { auto_screenshot: false, actions: [{ do: 'text', value: 'hunter2secret', device: 'a' }] }).status, 1); // no such phone here
+  assert.match(go('d4').out.error, /does not exist/);
+  assert.match(go('../d2').out.error, /Usage/);
+  const done = path.join(dir, 'bridge', 'commands', 'done');
+  const kept = [...fs.readdirSync(done).map((f) => path.join(done, f)), path.join(dir, 'bridge', 'log.txt')].map((f) => fs.readFileSync(f, 'utf8')).join('');
+  assert.match(kept, /<13 characters>/);
+  assert.ok(!kept.includes('hunter2secret'));
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'bridge', 'direct')), []);
+});
+
+test('direct: records in one file, and never leaves a recording running', { skip: process.platform === 'win32' && 'the stand-in tools are shell scripts' }, () => {
+  const { dir, go } = direct({ adb: FAKE_ADB, scrcpy: FAKE_SCRCPY });
+  const closed = (r) => assert.match(fs.readFileSync(path.join(dir, r.file), 'utf8'), /closed/);
+  const start = { do: 'record_start', name: 'take' };
+  const whole = go('r1', { auto_screenshot: false, device: 'a', actions: [start, { do: 'tap', x: 5, y: 6 }, { do: 'record_stop' }] });
+  assert.equal(whole.status, 0, JSON.stringify(whole.out));
+  closed(whole.out.results[2]);
+  assert.match(fs.readFileSync(path.join(dir, 'adb.txt'), 'utf8'), /-s SER1 shell input tap 5 6/);
+  const open = go('r2', { auto_screenshot: false, device: 'b', actions: [start] });
+  assert.equal(open.status, 1);
+  assert.match(open.out.error, /still running/);
+  closed(open.out.stopped[0]);
+});
+
 test('bridge: two phones, explicit launcher, record and stop one', { skip: process.platform === 'win32' && 'the stand-in tools are shell scripts' }, async (t) => {
-  const adb = '#!/bin/sh\necho "$@" >> "$(dirname "$0")/adb.txt"\ncase "$*" in devices) printf "List\\nSER1\\tdevice\\nSER2\\tdevice\\n";; *nope*) echo "Error: Activity class does not exist.";; esac\n';
-  const scrcpy = '#!/bin/sh\nfor a; do case "$a" in --record=*) f="${a#--record=}";; --version) echo scrcpy 0; exit;; esac; done\necho start > "$f"\ntrap \'echo closed >> "$f"; exit 0\' INT\nwhile :; do sleep 0.1; done\n';
   const { dir, results, everything } = await bridge(t, [
     { auto_screenshot: false, actions: [{ do: 'launch_app', package: 'org.appdevforall.codeonthego', device: 'a' }, { do: 'text', value: 'my secret', device: 'b' }, { do: 'record_start_all', name: 'take' }] },
     { auto_screenshot: false, device: 'a', actions: [{ do: 'record_stop' }] },
     { auto_screenshot: false, actions: [{ do: 'record_stop', device: 'b' }] },
     { auto_screenshot: false, device: 'a', actions: [{ do: 'launch_app', package: 'org.nope', activity: '.X' }] },
     { auto_screenshot: false, actions: [{ do: 'tap', x: 1, y: 1 }] },
-  ], { adb, scrcpy });
+  ], { adb: FAKE_ADB, scrcpy: FAKE_SCRCPY });
   assert.ok(results[0].ok, JSON.stringify(results[0]));
   const calls = fs.readFileSync(path.join(dir, 'adb.txt'), 'utf8');
   assert.match(calls, /-s SER1 shell am start -n org\.appdevforall\.codeonthego\/\.activities\.SplashActivity/);

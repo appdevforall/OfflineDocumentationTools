@@ -777,7 +777,7 @@ async function main() {
   if (cmd === 'doctor') return doctor();
   if (cmd === 'script' && file) return script(file);
   if (cmd === 'inspect' && file) { loadTools(); return inspect(file); }
-  if (cmd === 'render' && file) { loadTools(); 
+  if (cmd === 'render' && file) { loadTools();
     const unknown = rest.filter((a) => a !== '--draft' && a !== '--youtube');
     if (unknown.length) fail(`Unknown option: ${unknown.join(' ')}. The options are --draft and --youtube.`);
     await render(file, { draft: rest.includes('--draft'), youtube: rest.includes('--youtube') });

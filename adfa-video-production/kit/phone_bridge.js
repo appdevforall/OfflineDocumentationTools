@@ -1,13 +1,17 @@
 'use strict';
 /*
- * phone_bridge.js - folder-based bridge between Claude and one or two Android phones.
- * Runs on Windows, macOS and Linux.
+ * phone_bridge.js - runs a fixed list of actions on one or two Android phones for Claude.
+ * Works on Windows, macOS and Linux, in two ways that share all the code:
+ *
+ *   node phone_bridge.js            the bridge: watches bridge/commands/, for a Claude that cannot reach the phone itself
+ *   node phone_bridge.js run <id>   direct: runs bridge/direct/<id>.json once, prints the result and exits,
+ *                                   for Claude Code on the computer the phone is plugged into
  *
  * - No network code and no third-party packages: Node built-ins only. (adb itself talks to its own local server.)
  * - Runs only the actions listed in ACTIONS; anything else is rejected.
- * - Reads command files from bridge/commands/*.json, writes results and screenshots to bridge/results/
+ * - Reads command files, writes results and screenshots to bridge/results/
  *   and recordings to recordings/, and logs every action to bridge/log.txt. Typed text is never logged.
- * - Start it with start_bridge.bat, start_bridge.command or start_bridge.sh. Ctrl+C stops it.
+ * - Start the bridge with start_bridge.bat, start_bridge.command or start_bridge.sh. Ctrl+C stops it.
  *
  * bridge/devices.json maps short names to phone serials, for example
  *     { "phone1": "<serial>", "phone2": "<serial>" }
@@ -22,6 +26,7 @@ const { execFile, spawn } = require('child_process');
 const ROOT = __dirname; // the work folder: everything this script reads or writes is in it
 const BRIDGE = path.join(ROOT, 'bridge');
 const CMD_DIR = path.join(BRIDGE, 'commands');
+const DIRECT_DIR = path.join(BRIDGE, 'direct'); // not CMD_DIR, so that a running bridge never takes these files
 const DONE_DIR = path.join(CMD_DIR, 'done');
 const RES_DIR = path.join(BRIDGE, 'results');
 const REC_DIR = path.join(ROOT, 'recordings');
@@ -48,13 +53,14 @@ const INSTALL_HINT = {
 const MAX_ACTIONS_PER_FILE = 60;
 const POLL_MS = 300;
 
-for (const d of [BRIDGE, CMD_DIR, DONE_DIR, RES_DIR, REC_DIR]) fs.mkdirSync(d, { recursive: true });
+for (const d of [BRIDGE, CMD_DIR, DIRECT_DIR, DONE_DIR, RES_DIR, REC_DIR]) fs.mkdirSync(d, { recursive: true });
 
+const DIRECT = process.argv[2] === 'run';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function log(msg) {
   const line = new Date().toISOString() + '  ' + msg;
-  console.log(line);
+  if (!DIRECT) console.log(line); // direct mode prints only the result
   try { fs.appendFileSync(LOG_FILE, line + '\n'); } catch (_) { /* ignore */ }
 }
 
@@ -76,6 +82,7 @@ function run(file, args, timeout = 30000) {
   return new Promise((resolve, reject) => {
     execFile(file, args, { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout, windowsHide: true },
       (err, stdout, stderr) => {
+        if (err && err.code === 'ENOENT') return reject(new Error(`${path.basename(file)} was not found. ${INSTALL_HINT}`));
         if (err) {
           const detail = (stderr && stderr.length ? stderr.toString() : '') || err.message;
           return reject(new Error(detail.trim()));
@@ -391,7 +398,12 @@ async function handle(fileName) {
     log(`${id}: rejected (invalid JSON)`);
     return;
   }
+  writeResult(id, await execute(id, cmd));
+  archive(full, id, cmd);
+}
 
+// Checks and runs one command file's contents. Both ways of working go through here.
+async function execute(id, cmd) {
   const actions = cmd && cmd.actions;
   let problem = null;
   if (!Array.isArray(actions) || actions.length === 0) problem = 'actions must be a non-empty list';
@@ -408,10 +420,8 @@ async function handle(fileName) {
     }
   }
   if (problem) {
-    writeResult(id, { id, ok: false, error: problem });
-    archive(full, id, cmd);
     log(`${id}: rejected (${problem})`);
-    return;
+    return { id, ok: false, error: problem };
   }
 
   const results = [];
@@ -455,9 +465,31 @@ async function handle(fileName) {
     }
     autoShot = shots.length === 0 ? null : (shots.length === 1 ? shots[0] : shots);
   }
-  writeResult(id, { id, ok, finished: new Date().toISOString(), auto_screenshot: autoShot, results });
-  archive(full, id, cmd);
   log(`${id}: ${ok ? 'done' : 'stopped with an error'}`);
+  return { id, ok, finished: new Date().toISOString(), auto_screenshot: autoShot, results };
+}
+
+async function runDirect(id) {
+  const print = (result) => process.stdout.write(JSON.stringify(result, null, 2) + '\n', () => process.exit(result.ok ? 0 : 1));
+  if (!NAME_OK.test(id || '')) return print({ ok: false, error: 'Usage: node phone_bridge.js run <id>, for bridge/direct/<id>.json. An id has 1-40 letters, digits, _ or -' });
+  const full = path.join(DIRECT_DIR, id + '.json');
+  let cmd;
+  try { cmd = JSON.parse(fs.readFileSync(full, 'utf8')); } catch (e) {
+    // A JSON error can quote the file, which may hold typed text.
+    return print({ id, ok: false, error: e.code === 'ENOENT' ? `bridge/direct/${id}.json does not exist` : `bridge/direct/${id}.json could not be read as JSON` });
+  }
+  const result = await execute(id, cmd);
+  // This process owns the recordings, so none can outlive it.
+  if (recs.size) {
+    result.ok = false;
+    result.error = 'A recording was still running at the end of the file and was stopped. Put record_start and record_stop in the same file.';
+    result.stopped = [];
+    for (const serial of [...recs.keys()]) result.stopped.push(await stopOne(serial));
+    log(`${id}: ${result.error}`);
+  }
+  writeResult(id, result);
+  archive(full, id, cmd);
+  print(result);
 }
 
 let busy = false;
@@ -500,4 +532,8 @@ if (Number(process.versions.node.split('.')[0]) < 20) {
   console.error(`Node 20 or newer is needed; this is ${process.version}. Install the LTS version from https://nodejs.org`);
   process.exit(1);
 }
-start();
+if (DIRECT) runDirect(process.argv[3]);
+else if (process.argv[2] !== undefined) {
+  console.error(`Unknown command: ${process.argv[2]}. Use no command to start the bridge, or: run <id>`);
+  process.exit(1);
+} else start();

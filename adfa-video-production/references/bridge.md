@@ -1,11 +1,18 @@
 # Operating and recording a phone
 
-The person's computer runs `phone_bridge.js`. Claude writes `bridge/commands/<id>.json`; the bridge runs it and writes `bridge/results/<id>.json`. Ids use letters, digits, `_` and `-`; use a new one each time.
+`phone_bridge.js` works in two ways, with the same command files, actions and results. Run `adb devices` yourself (`scrcpy\adb devices` on Windows if adb is not found) to choose:
+
+- **Direct**, if the phone is listed: you are Claude Code on the person's computer. Write `bridge/direct/<id>.json`, then run `node phone_bridge.js run <id>`. It prints the result and exits with 1 if anything failed. No bridge window is needed; if one is open, ask the person to close it. Put `record_start` and `record_stop` in the same file: a recording ends when the command does. Give the command enough time, at least a minute more than its waits: if it is cut off, the recording may be damaged or keep running.
+- **Bridge**, if you run in a separate sandbox, such as a chat in the Claude desktop app with the work folder added. The person starts the bridge (`setup.md`, step 4). Write `bridge/commands/<id>.json`; the bridge runs it and writes `bridge/results/<id>.json`.
+
+A cloud session can do neither, unless it is connected to the person's computer and runs its commands there.
+
+Ids use up to 40 letters, digits, `_` and `-`; use a new one each time. A finished command file moves to `bridge/commands/done`.
 
     {"actions":[{"do":"tap","x":540,"y":1200},{"do":"wait","ms":800},{"do":"screenshot"}]}
 
 - At most 60 actions per file. An unknown action rejects the whole file. The first failure stops the file and skips the rest.
-- Wait about 2 seconds plus the actions' own time, then read the result. Each result has `at`, the time the action started.
+- With the bridge, wait about 2 seconds plus the actions' own time, then read the result. Each result has `at`, the time the action started.
 - Screenshots and dumps are `<id>_<n>.png` or `.xml` in `bridge/results/`, where n is the action's position, counting from 1. A final `<id>_last.png` is added unless the file has `"auto_screenshot": false`.
 - With two phones, put `"device": "<name>"` on each action or once on the whole file. File names then end with the device name.
 
@@ -46,6 +53,6 @@ Tidy home screen, notifications cleared, Do Not Disturb on, long screen timeout,
 Run `node studio.js inspect recordings/<take>.mkv`. It lists when the screen starts to change and writes a contact sheet. Do not calculate tap times from the waits: scrcpy takes 2 seconds or more to start, so the footage is earlier than the waits suggest.
 
 ## Problems
-- Nothing happens: the bridge is not running, or the file name has other characters.
+- Nothing happens (bridge only): the bridge is not running, or the file name has other characters.
 - "scrcpy exited immediately": another scrcpy window is open for that phone; otherwise read `bridge/scrcpy_*.log`.
 - "More than one phone connected": name the device.
