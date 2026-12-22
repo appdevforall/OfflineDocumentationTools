@@ -210,14 +210,16 @@ function lint(p) {
 // ---- voice ----------------------------------------------------------------------
 // Which ElevenLabs voice to use is private, so it is kept in voice.local.json on each computer, never in style.json.
 function loadVoice(file = path.join(KIT, 'voice.local.json')) {
-  const how = 'Copy voice.local.example.json to voice.local.json and fill in the voice name and ID; ask your team for them.';
+  const how = 'Copy voice.local.example.json to voice.local.json and fill in the voice name; ask your team for it. The ID is optional.';
   if (!fs.existsSync(file)) return { problem: `voice.local.json is missing. ${how}` };
   let v;
   try { v = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); } catch (e) { return { problem: `voice.local.json is not valid JSON: ${e.message}` }; }
   const extra = Object.keys(v || {}).filter((k) => k !== 'name' && k !== 'id');
   if (extra.length) return { problem: `voice.local.json may hold only "name" and "id"; remove: ${extra.join(', ')}. Passwords and API keys do not belong in it.` };
-  for (const k of ['name', 'id']) if (!v || typeof v[k] !== 'string' || !v[k].trim() || /^</.test(v[k])) return { problem: `voice.local.json has no "${k}". ${how}` };
-  return { name: v.name.trim(), id: v.id.trim() };
+  if (!v || typeof v.name !== 'string' || !v.name.trim() || /^</.test(v.name)) return { problem: `voice.local.json has no "name". ${how}` };
+  if (v.id != null && typeof v.id !== 'string') return { problem: 'The "id" in voice.local.json must be text in quotes. Correct it, or remove it: it is optional.' };
+  const id = (v.id || '').trim();
+  return { name: v.name.trim(), id: /^</.test(id) ? '' : id }; // still the example's text: not filled in
 }
 
 // ---- narration ----------------------------------------------------------------
@@ -754,7 +756,7 @@ function script(file) {
   const p = loadProject(file);
   const v = STYLE.voice;
   const voice = loadVoice();
-  const who = voice.problem ? '**VOICE NOT SET: do not generate audio yet**' : `voice "${voice.name}" (ID ${voice.id})`;
+  const who = voice.problem ? '**VOICE NOT SET: do not generate audio yet**' : `voice "${voice.name}" (${voice.id ? `ID ${voice.id}` : 'no ID given: use the one voice with exactly this name; if there is none, or more than one, ask'})`;
   const rows = [`# Narration for "${p.title}"`, '', `${v.service}, ${who}, model ${v.model}, speed ${v.speed}. One file per line, no text in square brackets unless it is a deliberate voice direction.`, ''];
   for (const s of p.segments) for (const q of s.sentences) rows.push(`- \`${path.relative(p.dir, audioFile(p, q)).split(path.sep).join('/')}\`: ${q.voice || plain(q.caption)}`);
   const out = p.at(`${p.name}-narration.md`);

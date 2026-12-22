@@ -53,7 +53,7 @@ Claude must be able to read and write the work folder: in the Claude desktop app
 Everything up to a draft render works without this.
 
 1. In the Claude desktop app, open **Plugins**, add ElevenLabs and sign in with an ElevenLabs login. There are two ElevenLabs connectors and only one works: once added, the right one is listed as **ElevenLabs, Custom connector, api.elevenlabs.io**.
-2. In the work folder, copy `voice.local.example.json` to `voice.local.json`, and fill in the voice's `name` and `id`. Ask the team for them: they are private, so they are not in the public repository. Never commit or publish this file, and never put a password or API key in it.
+2. In the work folder, copy `voice.local.example.json` to `voice.local.json`, and fill in the voice's `name`. The `id` is optional: fill it in only if two voices have the same name; otherwise leave that line as it is. Ask the team for the name: it is private, so it is not in the public repository. Never commit or publish this file, and never put a password or API key in it.
 3. Run `node studio.js doctor`. It shows the voice's name.
 4. Ask Claude to find ElevenLabs and generate one short test line with that voice.
 

@@ -41,7 +41,9 @@ test('voice: the private settings file is checked, and holds no keys', () => {
   assert.match(studio.loadVoice(f).problem, /missing/);
   const put = (text) => { fs.writeFileSync(f, text); return studio.loadVoice(f); };
   assert.deepEqual(put('\uFEFF{"name":"Test voice","id":"abc123"}'), { name: 'Test voice', id: 'abc123' }); // Notepad adds the first character
-  assert.match(put('{"name":"Test voice"}').problem, /no "id"/);
+  for (const id of ['', ',"id":""', ',"id":null', ',"id":"<optional: voice ID in ElevenLabs>"']) assert.deepEqual(put(`{"name":"Test voice"${id}}`), { name: 'Test voice', id: '' });
+  assert.match(put('{"name":"Test voice","id":123}').problem, /must be text/);
+  assert.match(put('{"id":"abc123"}').problem, /no "name"/);
   assert.match(put('{"name":"a","id":"b","apiKey":"sk_1"}').problem, /remove: apiKey/);
   assert.ok(!put('{"name":"a","id":"b","apiKey":"sk_1"}').problem.includes('sk_1'));
   assert.match(put(fs.readFileSync(path.join(__dirname, 'voice.local.example.json'), 'utf8')).problem, /no "name"/);
