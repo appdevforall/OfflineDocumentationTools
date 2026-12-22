@@ -3,7 +3,9 @@
 ## Voice
 Run `node studio.js script <video.json>`. It writes `<video>-narration.md`: one line per sentence, the audio file each must be saved as, and the voice, model and speed to use. Do not pick another voice: one voice is part of the consistent style.
 
-The exact voice is deliberately not named here, because this repository is public: ask the person who manages the organization's ElevenLabs account which one it is, and for access. Use that voice only for tutorial videos. In the Claude desktop app, ElevenLabs is added under Plugins. If it is not available, give the person the narration file to generate the lines, and carry on with a draft render.
+The voice comes from `voice.local.json` in the work folder. If that file is missing, `script` says so and marks the lines "VOICE NOT SET": do not generate audio until it is filled in. Match the voice by its ID, because names can be similar. Use that voice only for tutorial videos.
+
+ElevenLabs is **not part of this skill**. Each person installs it separately and signs in with an ElevenLabs login; see `references/setup.md`. If ElevenLabs is not available, give the person the narration file to generate the lines, and carry on with a draft render.
 
 - Generate one file per sentence, and only after the script is approved: each generation costs credits.
 - Keep the speed at 1.0. Slowing the voice down makes it sound unnatural. Add pauses between sentences instead.

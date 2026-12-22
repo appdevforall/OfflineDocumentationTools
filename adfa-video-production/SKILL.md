@@ -5,7 +5,7 @@ description: Produces App Dev for All tutorial videos (Code on the Go, Knowledge
 
 # App Dev for All video production
 
-Every video must look and sound like the others, whoever makes it and on whatever computer. The kit guarantees that: `kit/studio.js` renders every video from `kit/style.json`. Do not assemble a video with your own ffmpeg commands or drawing code, and do not change `style.json` for one video. If the style needs to change, it changes in the master copy, for everyone.
+Every video must look and sound like the others, whoever makes it and on whatever computer. The kit guarantees that: `kit/studio.js` renders every video from `kit/style.json`. Do not assemble a video with your own ffmpeg commands or drawing code, and do not change `style.json` for one video. The frame rate and the closing-card website can be set per video in the project file; use that only when the person asks for it. If the style needs to change, it changes in the master copy, for everyone.
 
 ## Steps
 

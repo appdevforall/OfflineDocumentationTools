@@ -36,6 +36,17 @@ test('captions: markup is parsed and stripped', () => {
   assert.equal(studio.stamp(3661.0605), '01:01:01,061');
 });
 
+test('voice: the private settings file is checked, and holds no keys', () => {
+  const f = path.join(tmp, 'voice.local.json');
+  assert.match(studio.loadVoice(f).problem, /missing/);
+  const put = (text) => { fs.writeFileSync(f, text); return studio.loadVoice(f); };
+  assert.deepEqual(put('\uFEFF{"name":"Test voice","id":"abc123"}'), { name: 'Test voice', id: 'abc123' }); // Notepad adds the first character
+  assert.match(put('{"name":"Test voice"}').problem, /no "id"/);
+  assert.match(put('{"name":"a","id":"b","apiKey":"sk_1"}').problem, /remove: apiKey/);
+  assert.ok(!put('{"name":"a","id":"b","apiKey":"sk_1"}').problem.includes('sk_1'));
+  assert.match(put(fs.readFileSync(path.join(__dirname, 'voice.local.example.json'), 'utf8')).problem, /no "name"/);
+});
+
 test('fonts: bold and regular are different', () => {
   studio.loadTools();
   const g = require('@napi-rs/canvas').createCanvas(10, 10).getContext('2d');
@@ -72,6 +83,33 @@ test('render: the tap lands just after its name, and the file meets the house se
   const cues = fs.readFileSync(path.join(tmp, 'output', 'demo.srt'), 'utf8');
   assert.match(cues, /2\n00:00:06,0\d\d --> 00:00:\d\d,\d+\nNow tap Open project\./);
   assert.ok(fs.existsSync(path.join(tmp, 'output', 'demo-taps.png')));
+});
+
+test('render: a project can set its own frame rate and website', () => {
+  recording('fps.mkv', 1, 3);
+  const p = path.join(tmp, 'fps.json');
+  const go = (extra) => {
+    fs.writeFileSync(p, JSON.stringify({ product: 'cogo', title: 'T', subtitle: 'S', ...extra, segments: [
+      { type: 'step', title: 'T', sentences: [{ caption: 'Tap **Go**.', footage: { file: 'fps.mkv', from: 0, to: 2, taps: [{ at: 1, x: 540, y: 1200 }] } }] }, { type: 'closing' }] }));
+    const r = spawnSync(process.execPath, [path.join(__dirname, 'studio.js'), 'render', p, '--draft'], { encoding: 'utf8' });
+    return { r, report: () => JSON.parse(fs.readFileSync(path.join(tmp, 'output', 'fps-draft-report.json'), 'utf8')) };
+  };
+  const a = go({ fps: 60, website: 'example.org/learn' });
+  assert.equal(a.r.status, 0, a.r.stdout + a.r.stderr);
+  assert.equal(a.report().checks.find((c) => c.name === 'frame rate').value, '60');
+  assert.equal(a.report().website, 'example.org/learn');
+  const out = path.join(tmp, 'output', 'fps-draft.mp4');
+  assert.ok(!isRed(pixel(out, 0.9, 1400, 900)) && isRed(pixel(out, 1.1, 1400, 900)), 'the tap moved when the frame rate changed');
+  const closing = () => run(['-i', out, '-vf', 'trim=start=6.5,crop=1000:120:460:790,format=gray', '-frames:v', '1', '-f', 'rawvideo', '-']);
+  go({ website: 'example.org/learn' });
+  const custom = closing();
+  const b = go({});
+  assert.equal(b.report().fps, 30);
+  assert.equal(b.report().website, 'appdevforall.org');
+  const standard = closing();
+  const changed = custom.filter((v, i) => Math.abs(v - standard[i]) > 100).length; // text, not encoding noise
+  assert.ok(changed > 500, `the website on the closing card did not change (${changed} pixels)`);
+  assert.match(go({ fps: 31 }).r.stderr, /"fps" must be one of: 24, 25, 30, 50, 60/);
 });
 
 test('render: missing narration and bad project files are refused with a clear message', () => {

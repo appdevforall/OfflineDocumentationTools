@@ -28,7 +28,8 @@ Paths in `video.json` are relative to it.
 | Field | Meaning |
 |---|---|
 | `product` | `cogo` or `k2go`. Sets the name on the cards and the website |
-| `website` | Optional. Replaces the product's website on the closing card |
+| `website` | Optional. Replaces the product's website on the closing card, for this video |
+| `fps` | Optional. Frames per second for this video: 24, 25, 30, 50 or 60. Leave it out unless there is a reason: 30 is the house rate, and changing it can disturb animation and the cursor. If you change it, watch the whole video, not only the check sheet |
 | `phones`, `phoneLabels` | `2` and `["Sender", "Receiver"]` for a two-phone video |
 | `music` | Optional. All three fields are required if it is used |
 | `caption` | The sentence shown and spoken, with `**tap**` and `__read__` marks |

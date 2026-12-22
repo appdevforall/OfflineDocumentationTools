@@ -6,14 +6,14 @@ The renderer applies the first table by itself. The rest is up to you.
 
 | | |
 |---|---|
-| Video | 1920x1080, 30 frames a second, H.264, MP4 |
+| Video | 1920x1080, 30 frames a second (`fps` in the project file changes it for one video), H.264, MP4 |
 | Sound | AAC stereo 48 kHz, -16.5 LUFS, true peak -1.5 dB; music at one constant level under the voice |
 | Colors and font | Navy #233490, green #00be00, white background, Open Sans |
 | Step frame | Green label, navy title and caption on the left; phone on the right with its status bar cropped; small logo at the bottom left |
 | Two phones | Side by side and labelled; green cursor on the first, blue on the second |
 | Cursor | Rests on the last tap, glides to the next, settles before the tap, and shows a ring |
 | Pace | A tap lands just after its control is named; 0.7 s between sentences; 3 s after each segment; each screen stays 2 s or more |
-| Cards | Title: logo, product, CoGo™ or K2Go™, subtitle, video title. Closing: "Thanks for watching!", subtitle, website |
+| Cards | Title: logo, product, CoGo™ or K2Go™, subtitle, video title. Closing: "Thanks for watching!", subtitle, website (`website` in the project file changes it for one video) |
 
 ## Words
 - Name the app every time ("the Knowledge to Go app"), never just "the app". Say "Knowledge to Go" or "K2Go", and "Code on the Go" or "CoGo".

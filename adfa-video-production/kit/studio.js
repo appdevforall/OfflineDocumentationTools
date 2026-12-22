@@ -17,7 +17,8 @@ const { spawn, spawnSync } = require('child_process');
 
 const KIT = __dirname;
 const STYLE = JSON.parse(fs.readFileSync(path.join(KIT, 'style.json'), 'utf8'));
-const { width: W, height: H, fps: FPS } = STYLE.video;
+const { width: W, height: H } = STYLE.video;
+let FPS = STYLE.video.fps; // a project file can override it with "fps"
 const RATE = STYLE.audio.sampleRate;
 const T = STYLE.timing;
 const C = STYLE.colors;
@@ -152,6 +153,9 @@ function loadProject(file) {
   if (!STYLE.products[p.product]) problems.push(`"product" must be one of: ${Object.keys(STYLE.products).join(', ')}`);
   for (const k of ['title', 'subtitle']) if (typeof p[k] !== 'string' || !p[k].trim()) problems.push(`"${k}" is missing`);
   if (!Array.isArray(p.segments) || !p.segments.length) problems.push('"segments" must be a non-empty list');
+  if (p.fps !== undefined && !STYLE.video.fpsChoices.includes(p.fps)) problems.push(`"fps" must be one of: ${STYLE.video.fpsChoices.join(', ')}`);
+  FPS = p.fps === undefined ? STYLE.video.fps : p.fps;
+  if (p.website !== undefined && (typeof p.website !== 'string' || !p.website.trim())) problems.push('"website" must be text, or left out');
   p.phones = p.phones || 1;
   if (p.phones !== 1 && p.phones !== 2) problems.push('"phones" must be 1 or 2');
   if (p.music && (!p.music.file || !p.music.source || !p.music.downloaded)) problems.push('"music" needs "file", "source" (its web link) and "downloaded" (the date), as proof of the license');
@@ -198,6 +202,19 @@ function lint(p) {
     if (/[^\u0000-\u058f\u1e00-\u20cf\u2100-\u22ff]/.test(q.caption)) fail(`${q.where}: the caption has characters Open Sans cannot draw (it covers Latin, Greek, Cyrillic and Hebrew letters). Other scripts need a font added to the kit.`);
   }
   return w;
+}
+
+// ---- voice ----------------------------------------------------------------------
+// Which ElevenLabs voice to use is private, so it is kept in voice.local.json on each computer, never in style.json.
+function loadVoice(file = path.join(KIT, 'voice.local.json')) {
+  const how = 'Copy voice.local.example.json to voice.local.json and fill in the voice name and ID; ask your team for them.';
+  if (!fs.existsSync(file)) return { problem: `voice.local.json is missing. ${how}` };
+  let v;
+  try { v = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); } catch (e) { return { problem: `voice.local.json is not valid JSON: ${e.message}` }; }
+  const extra = Object.keys(v || {}).filter((k) => k !== 'name' && k !== 'id');
+  if (extra.length) return { problem: `voice.local.json may hold only "name" and "id"; remove: ${extra.join(', ')}. Passwords and API keys do not belong in it.` };
+  for (const k of ['name', 'id']) if (!v || typeof v[k] !== 'string' || !v[k].trim() || /^</.test(v[k])) return { problem: `voice.local.json has no "${k}". ${how}` };
+  return { name: v.name.trim(), id: v.id.trim() };
 }
 
 // ---- narration ----------------------------------------------------------------
@@ -653,7 +670,7 @@ async function render(file, draft) {
     }
     const silent = missing.length === p.segments.reduce((n, s) => n + s.sentences.length, 0) && !p.music;
     const checks = verify(base + '.mp4', tl, silent);
-    const report = { video: path.basename(base) + '.mp4', styleVersion: STYLE.version, computer: `${process.platform}-${process.arch}`, node: process.version, draft: !!draft,
+    const report = { video: path.basename(base) + '.mp4', styleVersion: STYLE.version, fps: FPS, website: p.website || STYLE.products[p.product].website, computer: `${process.platform}-${process.arch}`, node: process.version, draft: !!draft,
       seconds: +tl.duration.toFixed(2), checks, warnings, missingNarration: missing, music: p.music || null };
     fs.writeFileSync(base + '-report.json', JSON.stringify(report, null, 2));
     console.log(`\n${base}.mp4  (${tl.duration.toFixed(1)} s)`);
@@ -673,12 +690,15 @@ async function render(file, draft) {
 function script(file) {
   const p = loadProject(file);
   const v = STYLE.voice;
-  const rows = [`# Narration for "${p.title}"`, '', `Voice: ${v.service}, "${v.name}", model ${v.model}, speed ${v.speed}. One file per line, no text in square brackets unless it is a deliberate voice direction.`, ''];
+  const voice = loadVoice();
+  const who = voice.problem ? '**VOICE NOT SET: do not generate audio yet**' : `voice "${voice.name}" (ID ${voice.id})`;
+  const rows = [`# Narration for "${p.title}"`, '', `${v.service}, ${who}, model ${v.model}, speed ${v.speed}. One file per line, no text in square brackets unless it is a deliberate voice direction.`, ''];
   for (const s of p.segments) for (const q of s.sentences) rows.push(`- \`${path.relative(p.dir, audioFile(p, q)).split(path.sep).join('/')}\`: ${q.voice || plain(q.caption)}`);
   const out = p.at(`${p.name}-narration.md`);
   fs.writeFileSync(out, rows.join('\n') + '\n');
   fs.mkdirSync(p.at('audio'), { recursive: true });
   console.log(rows.join('\n') + `\n\nWritten to ${out}`);
+  if (voice.problem) { console.error(`\n${voice.problem}`); process.exitCode = 1; }
 }
 
 async function inspect(file) {
@@ -733,6 +753,8 @@ function doctor() {
     const r = spawnSync(near || name, [arg], { windowsHide: true, timeout: 20000 });
     line(!r.error && r.status === 0, `${name}${r.stdout ? ': ' + r.stdout.toString().split(/\r?\n/)[0] : ''}`, 'Needed only to record a phone. See references/setup.md');
   }
+  const voice = loadVoice();
+  line(!voice.problem, `narration voice${voice.problem ? '' : ': ' + voice.name}`, `Needed only for narration. ${voice.problem}`);
   console.log(bad ? `\n${bad} thing(s) to fix.` : '\nThis computer is ready.');
   if (bad) process.exitCode = 1;
 }
@@ -747,4 +769,4 @@ async function main() {
   process.exitCode = 2;
 }
 if (require.main === module) main().catch((e) => { console.error(e instanceof UserError ? `\n${e.message}` : e); process.exit(1); });
-module.exports = { loadTools, font, parseMarkup, plain, buildTimeline, sourceTime, cursorAt, srt, stamp, STYLE };
+module.exports = { loadTools, loadVoice, font, parseMarkup, plain, buildTimeline, sourceTime, cursorAt, srt, stamp, STYLE };

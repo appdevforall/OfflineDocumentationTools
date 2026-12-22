@@ -47,5 +47,13 @@ Claude must be able to read and write the work folder: in the Claude desktop app
 1. Write `bridge/commands/t001.json`: `{"actions":[{"do":"ping"},{"do":"info"},{"do":"screenshot"}]}`. Within a few seconds `bridge/results/t001.json` must say `"ok": true`; look at the screenshot.
 2. Record 10 seconds with one tap, run `node studio.js inspect` on it, and check that it shows the tap. On a system nobody has used before, also check that the recording plays to its end: that proves scrcpy was stopped cleanly.
 
+## 7. ElevenLabs (for narration)
+Everything up to a draft render works without this.
+
+1. In the Claude desktop app, open **Plugins**, add ElevenLabs and sign in with an ElevenLabs login. There are two ElevenLabs connectors and only one works: once added, the right one is listed as **ElevenLabs, Custom connector, api.elevenlabs.io**.
+2. In the work folder, copy `voice.local.example.json` to `voice.local.json`, and fill in the voice's `name` and `id`. Ask the team for them: they are private, so they are not in the public repository. Never commit or publish this file, and never put a password or API key in it.
+3. Run `node studio.js doctor`. It shows the voice's name.
+4. Ask Claude to find ElevenLabs and generate one short test line with that voice.
+
 ## Two phones
 Create `bridge/devices.json` with the serials from `adb devices`: `{"phone1": "<serial>", "phone2": "<serial>"}`. Names have 1 to 20 letters, digits, `_` or `-`.
