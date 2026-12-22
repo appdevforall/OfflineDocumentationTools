@@ -86,6 +86,45 @@ test('render: the tap lands just after its name, and the file meets the house se
   assert.ok(fs.existsSync(path.join(tmp, 'output', 'demo-taps.png')));
 });
 
+test('localization: the renderer\'s own words and the voice change with the language', () => {
+  recording('lang.mkv', 1, 4);
+  const p = path.join(tmp, 'lang.json');
+  const go = (cmd, localization, ...args) => {
+    fs.writeFileSync(p, JSON.stringify({ product: 'cogo', title: 'T', subtitle: 'S', localization, segments: [
+      { type: 'step', title: 'T', sentences: [{ caption: 'Ketuk **Go**.', footage: { file: 'lang.mkv', from: 0, to: 3, speed: 2 } }] }, { type: 'closing' }] }));
+    const r = spawnSync(process.execPath, [path.join(__dirname, 'studio.js'), cmd, p, ...args], { encoding: 'utf8' });
+    return { status: r.status, text: r.stdout + r.stderr };
+  };
+  const words = { thanks: 'Terima kasih telah menonton!', learnMore: 'Pelajari lebih lanjut di', spedUp: 'Dipercepat' };
+  const id = { language: 'Indonesian', words };
+
+  const unset = go('script', id);
+  assert.equal(unset.status, 1);
+  assert.match(unset.text, /VOICE NOT SET[^]*native pronunciation/);
+  const set = go('script', { ...id, voice: 'Suara Uji' });
+  assert.equal(set.status, 0, set.text);
+  assert.match(set.text, /voice "Suara Uji" \(no ID given[^]*language Indonesian/);
+  const bad = go('script', { language: 'Indonesian', words: { thanks: 'x' } });
+  assert.match(bad.text, /needs "learnMore"[^]*needs "spedUp"/);
+
+  // The same video with one word changed: only the frame that shows that word may differ.
+  const frames = (w) => {
+    const r = go('render', { language: 'Indonesian', words: { ...words, ...w } }, '--draft');
+    assert.equal(r.status, 0, r.text);
+    const out = path.join(tmp, 'output', 'lang-draft.mp4');
+    const seconds = JSON.parse(fs.readFileSync(path.join(tmp, 'output', 'lang-draft-report.json'), 'utf8')).seconds;
+    return [1.2, seconds - 0.5].map((t) => run(['-i', out, '-vf', `trim=start=${t},format=gray`, '-frames:v', '1', '-f', 'rawvideo', '-']));
+  };
+  const differs = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 60) n++; return n > 100; };
+  const [step, card] = frames({});
+  const [stepS, cardS] = frames({ spedUp: 'Sped up' });
+  assert.deepEqual([differs(step, stepS), differs(card, cardS)], [true, false]);
+  const [stepT, cardT] = frames({ thanks: 'Thanks for watching!' });
+  assert.deepEqual([differs(step, stepT), differs(card, cardT)], [false, true]);
+  const [, cardL] = frames({ learnMore: 'Learn more at' });
+  assert.ok(differs(card, cardL));
+});
+
 test('render: a project can set its own frame rate and website', () => {
   recording('fps.mkv', 1, 3);
   const p = path.join(tmp, 'fps.json');
