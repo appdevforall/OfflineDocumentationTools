@@ -1,7 +1,7 @@
 # Narration and music
 
 ## Voice
-Run `node studio.js script <video.json>`. It writes `<video>-narration.md`: one line per sentence, the audio file each must be saved as, and the voice, model and speed to use. Do not pick another voice: one voice is part of the consistent style.
+Run `node studio.js script <video.json>`. It writes `<video>-narration.md`: one line per sentence, the audio file each must be saved as, and the voice, model and speed to use. Do not pick another voice for an English video: one voice is part of the consistent style. For other languages, choose one as `references/localization.md` says.
 
 The voice comes from `voice.local.json` in the work folder. If that file is missing, `script` says so and marks the lines "VOICE NOT SET": do not generate audio until it is filled in. If it gives an ID, use exactly that ID. If it gives only a name, look the voice up in ElevenLabs and use it only when exactly one voice has that exact name. If none or several do, stop and ask the person which one; do not pick a similar name. Use that voice only for tutorial videos.
 

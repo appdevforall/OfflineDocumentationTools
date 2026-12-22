@@ -145,6 +145,9 @@ function balance(ctx, text, size, width) {
   return best && best.lines;
 }
 
+// Text the renderer draws itself; "localization" in a project file replaces it.
+const WORDS = { thanks: 'Thanks for watching!', learnMore: 'Learn more at', spedUp: 'Sped up' };
+
 // ---- project ------------------------------------------------------------------
 function loadProject(file) {
   let p;
@@ -159,6 +162,14 @@ function loadProject(file) {
   if (p.fps !== undefined && !STYLE.video.fpsChoices.includes(p.fps)) problems.push(`"fps" must be one of: ${STYLE.video.fpsChoices.join(', ')}`);
   FPS = p.fps === undefined ? STYLE.video.fps : p.fps;
   if (p.website !== undefined && (typeof p.website !== 'string' || !p.website.trim())) problems.push('"website" must be text, or left out');
+  p.words = WORDS;
+  if (p.localization !== undefined) {
+    const l = p.localization || {}, text = (v) => typeof v === 'string' && v.trim();
+    if (!text(l.language)) problems.push('"localization" needs "language", such as "Indonesian"');
+    for (const k of ['voice', 'voiceId']) if (l[k] !== undefined && !text(l[k])) problems.push(`"localization": "${k}" must be text, or left out`);
+    for (const k of Object.keys(WORDS)) if (!text((l.words || {})[k])) problems.push(`"localization": "words" needs "${k}", the translation of "${WORDS[k]}"`);
+    p.words = l.words;
+  }
   p.phones = p.phones || 1;
   if (p.phones !== 1 && p.phones !== 2) problems.push('"phones" must be 1 or 2');
   if (p.music && (!p.music.file || !p.music.source || !p.music.downloaded)) problems.push('"music" needs "file", "source" (its web link) and "downloaded" (the date), as proof of the license');
@@ -412,7 +423,7 @@ function drawCard(g, p, seg, logo) {
   const prod = STYLE.products[p.product];
   const closing = seg.spec.type === 'closing';
   const rows = closing
-    ? [['Thanks for watching!', 84, C.navy, 60], [p.subtitle, 48, C.green, 70], ['Learn more at', 40, C.navy, 16, false], [p.website || prod.website, 52, C.navy, 0]]
+    ? [[p.words.thanks, 84, C.navy, 60], [p.subtitle, 48, C.green, 70], [p.words.learnMore, 40, C.navy, 16, false], [p.website || prod.website, 52, C.navy, 0]]
     : [[prod.name, 96, C.navy, 14], [prod.short, 60, C.navy, 34], [p.subtitle, 48, C.green, 44], [p.title, 58, C.navy, 0]];
   const lines = [];
   for (const [text, size, color, gap, bold = true] of rows) {
@@ -698,7 +709,7 @@ async function render(file, { draft = false, youtube = false } = {}) {
             g.fillText((p.phoneLabels || ['Phone 1', 'Phone 2'])[i], x + w / 2, y + h + 48); g.textAlign = 'left';
           }
           if (speeds[i]) {
-            g.font = font(24, true); const label = 'Sped up', tw = g.measureText(label).width;
+            g.font = font(24, true); const label = p.words.spedUp, tw = g.measureText(label).width;
             g.fillStyle = C.navy; g.beginPath(); g.roundRect(x + w / 2 - tw / 2 - 18, y + h - 66, tw + 36, 44, 22); g.fill(); g.lineWidth = 3; g.strokeStyle = '#ffffff'; g.stroke();
             g.fillStyle = '#ffffff'; g.fillText(label, x + w / 2 - tw / 2, y + h - 35);
           }
@@ -755,9 +766,11 @@ async function render(file, { draft = false, youtube = false } = {}) {
 function script(file) {
   const p = loadProject(file);
   const v = STYLE.voice;
-  const voice = loadVoice();
+  const l = p.localization;
+  const voice = !l ? loadVoice() : l.voice ? { name: l.voice.trim(), id: (l.voiceId || '').trim() }
+    : { problem: `This video is in ${l.language}. Choose a voice with native pronunciation (see references/localization.md), then put its name in "voice" under "localization".` };
   const who = voice.problem ? '**VOICE NOT SET: do not generate audio yet**' : `voice "${voice.name}" (${voice.id ? `ID ${voice.id}` : 'no ID given: use the one voice with exactly this name; if there is none, or more than one, ask'})`;
-  const rows = [`# Narration for "${p.title}"`, '', `${v.service}, ${who}, model ${v.model}, speed ${v.speed}. One file per line, no text in square brackets unless it is a deliberate voice direction.`, ''];
+  const rows = [`# Narration for "${p.title}"`, '', `${v.service}, ${who}, ${l ? `language ${l.language}, ` : ''}model ${v.model}, speed ${v.speed}. One file per line, no text in square brackets unless it is a deliberate voice direction.`, ''];
   for (const s of p.segments) for (const q of s.sentences) rows.push(`- \`${path.relative(p.dir, audioFile(p, q)).split(path.sep).join('/')}\`: ${q.voice || plain(q.caption)}`);
   const out = p.at(`${p.name}-narration.md`);
   fs.writeFileSync(out, rows.join('\n') + '\n');
