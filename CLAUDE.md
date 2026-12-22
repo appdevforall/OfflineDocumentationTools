@@ -335,6 +335,10 @@ shape: every tool here reads and writes that, and only the shipped copy holds th
 - **`DocumentationAnalysis/`, `DocAnalysis/`, `png_optimization/`, `androidxtooltips/`** — Jupyter
   notebooks and one-off scripts for doc-set size analysis, image/PNG compression experiments, and a
   one-time AndroidX tooltip import (ADFA-1419). Not part of the critical build path.
+- **`adfa-video-production/`** — unrelated to the documentation database: the master copy of the Claude
+  skill that makes App Dev for All tutorial videos on Windows, macOS and Linux (phone bridge, renderer,
+  house style). Tested by `.github/workflows/test-video-kit.yaml`. This repository is public, so keep
+  names, account details and the identity of the narration voice out of it.
 - **`.github/workflows/`** — `automate-kotlin.yaml` (tag-triggered, builds the
   Kotlin HTML doc bundle as a GitHub release asset), `publish-doc-db.yaml` (tag-triggered, runs the
   `scripts/ingest.py` pipeline and releases the resulting `.sqlite`), `docdb-regression-test.yaml`

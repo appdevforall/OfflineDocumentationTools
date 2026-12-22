@@ -1,0 +1,149 @@
+'use strict';
+// Runs without a phone: node --test test.js
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn, spawnSync } = require('child_process');
+const ffmpeg = require('ffmpeg-static');
+const studio = require('./studio.js');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'adfa video ')); // the space is deliberate
+test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+const run = (args) => { const r = spawnSync(ffmpeg, ['-v', 'error', '-y', ...args]); assert.equal(r.status, 0, r.stderr.toString()); return r.stdout; };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// A 1080x2400 "phone" that turns from grey to red at `tap` seconds, with a variable frame rate like scrcpy's.
+function recording(name, tap, len) {
+  const f = path.join(tmp, name);
+  run(['-f', 'lavfi', '-i', `color=c=gray:s=1080x2400:r=60:d=${len}`, '-vf', `drawbox=c=red:t=fill:enable='gte(t,${tap})',select='not(mod(n,7))+eq(n,${tap * 60})'`,
+    '-fps_mode', 'vfr', '-c:v', 'libx264', '-preset', 'ultrafast', f]);
+  return name;
+}
+function voice(name, len) {
+  fs.mkdirSync(path.join(tmp, 'audio'), { recursive: true });
+  run(['-f', 'lavfi', '-i', `sine=f=220:d=${len}`, '-af', 'tremolo=f=4:d=0.8,volume=0.6', path.join(tmp, 'audio', name)]);
+}
+function pixel(video, t, x, y) {
+  return [...run(['-i', video, '-vf', `trim=start=${t},crop=2:2:${x}:${y},scale=1:1,format=rgb24`, '-frames:v', '1', '-f', 'rawvideo', '-'])];
+}
+const isRed = ([r, g]) => r > 180 && g < 80;
+
+test('captions: markup is parsed and stripped', () => {
+  assert.equal(studio.plain('Tap **Save**, then read __Done__.'), 'Tap Save, then read Done.');
+  assert.deepEqual(studio.parseMarkup('a **b**')[1], { text: 'b', bold: true });
+  assert.equal(studio.stamp(3661.0605), '01:01:01,061');
+});
+
+test('fonts: bold and regular are different', () => {
+  studio.loadTools();
+  const g = require('@napi-rs/canvas').createCanvas(10, 10).getContext('2d');
+  const width = (bold) => { g.font = studio.font(40, bold); return g.measureText('Create project').width; };
+  assert.ok(width(true) > width(false) * 1.03, `${width(true)} / ${width(false)}`);
+});
+
+test('render: the tap lands just after its name, and the file meets the house settings', () => {
+  recording('take.mkv', 1, 4);
+  voice('01-1.wav', 2); voice('02-1.wav', 4); voice('02-2.wav', 2); voice('03-1.wav', 1.5);
+  run(['-f', 'lavfi', '-i', 'sine=f=90:d=3', path.join(tmp, 'music.wav')]);
+  fs.writeFileSync(path.join(tmp, 'demo.json'), JSON.stringify({
+    product: 'cogo', title: 'Test Video', subtitle: 'A Test', music: { file: 'music.wav', source: 'generated', downloaded: '2026-12-22' },
+    segments: [
+      { type: 'title', sentences: [{ caption: 'Welcome to this test.' }] },
+      { type: 'step', label: 'Step 1 of 1', title: 'Open a Project', sentences: [
+        { caption: 'Now tap **Open project**.', footage: { file: 'take.mkv', from: 0, to: 2.5, taps: [{ at: 1, x: 540, y: 1200, after: 3 }] } },
+        { caption: 'The picture stays here.' }] },
+      { type: 'closing', sentences: [{ caption: 'Thanks for watching!' }] },
+    ],
+  }));
+  const r = spawnSync(process.execPath, [path.join(__dirname, 'studio.js'), 'render', path.join(tmp, 'demo.json')], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const out = path.join(tmp, 'output', 'demo.mp4');
+  const report = JSON.parse(fs.readFileSync(path.join(tmp, 'output', 'demo-report.json'), 'utf8'));
+  assert.ok(report.checks.every((c) => c.ok), JSON.stringify(report.checks));
+
+  // Title: 0.5 lead + 2.0 voice + 3.0 pause. Then 0.5 lead, 3 s to the cue, 0.15 s to the tap.
+  const tap = 5.5 + 0.5 + 3 + 0.15;
+  const x = 1400, y = 900;
+  assert.ok(!isRed(pixel(out, tap - 0.12, x, y)), 'the screen changed before the tap');
+  assert.ok(isRed(pixel(out, tap + 0.12, x, y)), 'the screen had not changed after the tap');
+  assert.ok(pixel(out, 1, 20, 20).every((v) => v >= 254), `the background is not white: ${pixel(out, 1, 20, 20)}`);
+  const cues = fs.readFileSync(path.join(tmp, 'output', 'demo.srt'), 'utf8');
+  assert.match(cues, /2\n00:00:06,0\d\d --> 00:00:\d\d,\d+\nNow tap Open project\./);
+  assert.ok(fs.existsSync(path.join(tmp, 'output', 'demo-taps.png')));
+});
+
+test('render: missing narration and bad project files are refused with a clear message', () => {
+  const p = path.join(tmp, 'bad.json');
+  const go = (obj) => { fs.writeFileSync(p, JSON.stringify(obj)); return spawnSync(process.execPath, [path.join(__dirname, 'studio.js'), 'render', p], { encoding: 'utf8' }); };
+  const base = { product: 'k2go', title: 'T', subtitle: 'S' };
+  let r = go({ ...base, segments: [{ type: 'title' }, { type: 'closing', sentences: [{ caption: 'x', audio: 'audio/nope.mp3' }] }] });
+  assert.equal(r.status, 1); assert.match(r.stderr, /Narration is missing/);
+  r = go({ ...base, music: { file: 'music.wav' }, segments: [{ type: 'step', sentences: [{ caption: 'x', footage: { file: 'gone.mkv', from: 2, to: 1 } }] }] });
+  assert.equal(r.status, 1); assert.match(r.stderr, /proof of the license/); assert.match(r.stderr, /recording not found/); assert.match(r.stderr, /to > from/);
+});
+
+test('timeline: slow footage delays the voice instead of speeding up', () => {
+  const pcm = new Float32Array(2 * 48000);
+  const q = { id: 'a', where: 'here', caption: 'Tap **Go**.', pcm, speechStart: 0, speechEnd: 2, footage: [{ phone: 1, speed: 1, from: 0, to: 6, taps: [{ at: 5, x: 1, y: 1, after: 1 }] }] };
+  const tl = studio.buildTimeline({ segments: [{ type: 'step', sentences: [q] }] });
+  const at = tl.segments[0].sentences[0].audioAt;
+  assert.ok(Math.abs(tl.taps[0].t - (at + 1.15)) < 1e-6);
+  assert.ok(Math.abs(studio.sourceTime(tl.clips[0], tl.taps[0].t) - 5) < 1e-6);
+});
+
+// ---- bridge ---------------------------------------------------------------------
+async function bridge(t, commands, fakes) {
+  const dir = fs.mkdtempSync(path.join(tmp, 'work folder '));
+  fs.copyFileSync(path.join(__dirname, 'phone_bridge.js'), path.join(dir, 'phone_bridge.js'));
+  if (fakes) for (const [n, body] of Object.entries(fakes)) fs.writeFileSync(path.join(dir, n), body, { mode: 0o755 });
+  fs.mkdirSync(path.join(dir, 'bridge', 'commands'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'bridge', 'devices.json'), '{"a":"SER1","b":"SER2"}');
+  const child = spawn(process.execPath, ['phone_bridge.js'], { cwd: dir, stdio: 'pipe' });
+  t.after(() => child.kill());
+  const results = [];
+  for (const [i, c] of commands.entries()) {
+    fs.writeFileSync(path.join(dir, 'bridge', 'commands', `c${i}.json`), JSON.stringify(c));
+    const f = path.join(dir, 'bridge', 'results', `c${i}.json`);
+    for (let k = 0; k < 150 && !fs.existsSync(f); k++) await wait(100);
+    assert.ok(fs.existsSync(f), `no result for command ${i}`);
+    results.push(JSON.parse(fs.readFileSync(f, 'utf8')));
+  }
+  await wait(200);
+  const read = (d) => fs.readdirSync(d, { withFileTypes: true }).map((e) => (e.isDirectory() ? read(path.join(d, e.name)) : fs.readFileSync(path.join(d, e.name), 'utf8'))).join('\n');
+  return { dir, results, everything: read(path.join(dir, 'bridge')) };
+}
+
+test('bridge: starts on this system, rejects unknown actions, never stores typed text', async (t) => {
+  const { results, everything } = await bridge(t, [
+    { actions: [{ do: 'shell', cmd: 'rm' }] },
+    { auto_screenshot: false, actions: [{ do: 'text', value: 'hunter2secret', device: 'a' }] },
+  ]);
+  assert.match(results[0].error, /unknown action/);
+  assert.equal(results[1].ok, false); // no such phone here
+  assert.ok(!everything.includes('hunter2secret'));
+  assert.match(everything, /<13 characters>/);
+});
+
+test('bridge: two phones, explicit launcher, record and stop one', { skip: process.platform === 'win32' && 'the stand-in tools are shell scripts' }, async (t) => {
+  const adb = '#!/bin/sh\necho "$@" >> "$(dirname "$0")/adb.txt"\ncase "$*" in devices) printf "List\\nSER1\\tdevice\\nSER2\\tdevice\\n";; *nope*) echo "Error: Activity class does not exist.";; esac\n';
+  const scrcpy = '#!/bin/sh\nfor a; do case "$a" in --record=*) f="${a#--record=}";; --version) echo scrcpy 0; exit;; esac; done\necho start > "$f"\ntrap \'echo closed >> "$f"; exit 0\' INT\nwhile :; do sleep 0.1; done\n';
+  const { dir, results, everything } = await bridge(t, [
+    { auto_screenshot: false, actions: [{ do: 'launch_app', package: 'org.appdevforall.codeonthego', device: 'a' }, { do: 'text', value: 'my secret', device: 'b' }, { do: 'record_start_all', name: 'take' }] },
+    { auto_screenshot: false, device: 'a', actions: [{ do: 'record_stop' }] },
+    { auto_screenshot: false, actions: [{ do: 'record_stop', device: 'b' }] },
+    { auto_screenshot: false, device: 'a', actions: [{ do: 'launch_app', package: 'org.nope', activity: '.X' }] },
+    { auto_screenshot: false, actions: [{ do: 'tap', x: 1, y: 1 }] },
+  ], { adb, scrcpy });
+  assert.ok(results[0].ok, JSON.stringify(results[0]));
+  const calls = fs.readFileSync(path.join(dir, 'adb.txt'), 'utf8');
+  assert.match(calls, /-s SER1 shell am start -n org\.appdevforall\.codeonthego\/\.activities\.SplashActivity/);
+  assert.match(calls, /-s SER2 shell input text my%ssecret/);
+  assert.equal(results[1].results[0].device, 'a');
+  assert.equal(results[2].results[0].device, 'b'); // still running after phone a was stopped
+  for (const r of [results[1], results[2]]) assert.match(fs.readFileSync(path.join(dir, r.results[0].file), 'utf8'), /closed/); // finalized, not killed
+  assert.match(results[3].results[0].error, /does not exist/);
+  assert.match(results[4].results[0].error, /More than one phone/);
+  assert.ok(!everything.includes('my secret'));
+});

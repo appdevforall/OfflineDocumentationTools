@@ -1,0 +1,18 @@
+# Narration and music
+
+## Voice
+Run `node studio.js script <video.json>`. It writes `<video>-narration.md`: one line per sentence, the audio file each must be saved as, and the voice, model and speed to use. Do not pick another voice: one voice is part of the consistent style.
+
+The exact voice is deliberately not named here, because this repository is public: ask the person who manages the organization's ElevenLabs account which one it is, and for access. Use that voice only for tutorial videos. In the Claude desktop app, ElevenLabs is added under Plugins. If it is not available, give the person the narration file to generate the lines, and carry on with a draft render.
+
+- Generate one file per sentence, and only after the script is approved: each generation costs credits.
+- Keep the speed at 1.0. Slowing the voice down makes it sound unnatural. Add pauses between sentences instead.
+- Fix a mispronunciation with `"voice"` in the project file, which changes what is spoken but not the caption: `"caption": "Connect the USB cable.", "voice": "Connect the U S B cable."`
+
+## Exact tap timing
+`"after": "Create project"` on a tap means "just after these words". Without timings the renderer estimates the moment and warns. To make it exact, do one of these:
+- Save ElevenLabs' character timings (the `alignment` object of its with-timestamps output) beside the audio, as `audio/02-1.json` for `audio/02-1.mp3`. This works only when the spoken text contains the same words as `after`.
+- Listen, and set `"after"` to the seconds into the audio file, such as `2.4`.
+
+## Music
+Optional. Use a track that is free for commercial use, for example from Pixabay or the YouTube Audio Library, and record `source` and `downloaded` in the project file. The renderer requires both, so that the license can be shown if anyone questions it.
