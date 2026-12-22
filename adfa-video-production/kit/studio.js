@@ -19,6 +19,8 @@ const KIT = __dirname;
 const STYLE = JSON.parse(fs.readFileSync(path.join(KIT, 'style.json'), 'utf8'));
 const { width: W, height: H } = STYLE.video;
 let FPS = STYLE.video.fps; // a project file can override it with "fps"
+// Footage is read at this rate whatever the video's own rate, so a slow video still changes screen at the right moment.
+const SOURCE_FPS = 30;
 const RATE = STYLE.audio.sampleRate;
 const T = STYLE.timing;
 const C = STYLE.colors;
@@ -345,7 +347,7 @@ class ClipReader {
   constructor(file, info, crop, f, w, h) {
     this.size = w * h * 4; this.from = f.from; this.index = -1; this.frame = null; this.file = file;
     this.child = spawn(FFMPEG, ['-hide_banner', '-nostdin', '-v', 'error', '-i', file, '-an', '-vf',
-      `fps=${FPS}:start_time=0,trim=start=${f.from}:end=${f.to + 1 / FPS},crop=${info.width}:${info.height - crop}:0:${crop},scale=${w}:${h}:flags=lanczos,format=rgba`,
+      `fps=${SOURCE_FPS}:start_time=0:round=up,trim=start=${f.from}:end=${f.to + 1 / SOURCE_FPS},crop=${info.width}:${info.height - crop}:0:${crop},scale=${w}:${h}:flags=lanczos,format=rgba`,
       '-fps_mode', 'passthrough', '-f', 'rawvideo', '-'], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
     this.it = this.child.stdout[Symbol.asyncIterator]();
     this.buf = []; this.have = 0; this.done = false;
@@ -362,7 +364,7 @@ class ClipReader {
     return true;
   }
   async at(src) {
-    const want = Math.max(0, Math.floor((src - this.from) * FPS + 1e-6));
+    const want = Math.max(0, Math.floor((src - this.from) * SOURCE_FPS + 1e-6));
     while (this.index < want && await this.next());
     if (!this.frame) fail(`${this.file}: no picture at ${this.from} s. Is the recording shorter than that?`);
     return this.index;
@@ -524,7 +526,7 @@ function verify(file, tl, silent) {
     ['frame size', `${i.width}x${i.height}`, i.width === W && i.height === H],
     ['frame rate', `${i.fps}`, i.fps === FPS],
     ['video format', `${i.codec} ${i.pix}`, i.codec === 'h264' && i.pix === 'yuv420p'],
-    ['audio format', i.audio ? `${i.audio.codec} ${i.audio.rate} Hz ${i.audio.layout}` : 'none', !!i.audio && i.audio.codec === 'aac' && i.audio.rate === RATE && i.audio.layout === 'stereo'],
+    ['audio format', i.audio ? `${i.audio.codec} ${i.audio.rate} Hz ${i.audio.layout}` : 'none', !!i.audio && i.audio.codec === 'aac' && i.audio.rate === RATE && i.audio.layout === (A.channels === 1 ? 'mono' : 'stereo')],
     ['length', `${i.duration} s`, Math.abs(i.duration - tl.duration) < 0.2],
   ];
   if (!silent) {
@@ -572,7 +574,7 @@ async function render(file, draft) {
     const V = STYLE.video;
     enc = spawn(FFMPEG, ['-hide_banner', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', String(FPS), '-i', 'pipe:0', '-i', wav,
       '-map', '0:v', '-map', '1:a', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-profile:v', 'high', '-preset', V.preset, '-crf', String(V.crf), '-g', String(FPS * 2),
-      '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:a', 'aac', '-b:a', STYLE.audio.bitrate, '-ac', '2', '-ar', String(RATE),
+      '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:a', 'aac', '-b:a', STYLE.audio.bitrate, '-ac', String(STYLE.audio.channels), '-ar', String(RATE),
       '-metadata', `title=${p.title}`, '-movflags', '+faststart', '-t', String(tl.duration), base + '.mp4'], { stdio: ['pipe', 'inherit', 'inherit'], windowsHide: true });
     const encDone = new Promise((res) => enc.on('close', res));
     enc.stdin.on('error', () => { /* reported through the exit code */ });

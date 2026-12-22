@@ -26,7 +26,7 @@ function voice(name, len) {
   run(['-f', 'lavfi', '-i', `sine=f=220:d=${len}`, '-af', 'tremolo=f=4:d=0.8,volume=0.6', path.join(tmp, 'audio', name)]);
 }
 function pixel(video, t, x, y) {
-  return [...run(['-i', video, '-vf', `trim=start=${t},crop=2:2:${x}:${y},scale=1:1,format=rgb24`, '-frames:v', '1', '-f', 'rawvideo', '-'])];
+  return [...run(['-i', video, '-vf', `crop=2:2:${x}:${y},fps=100:round=up,trim=start=${t},scale=1:1,format=rgb24`, '-frames:v', '1', '-f', 'rawvideo', '-'])];
 }
 const isRed = ([r, g]) => r > 180 && g < 80;
 
@@ -78,7 +78,7 @@ test('render: the tap lands just after its name, and the file meets the house se
   const tap = 5.5 + 0.5 + 3 + 0.15;
   const x = 1400, y = 900;
   assert.ok(!isRed(pixel(out, tap - 0.12, x, y)), 'the screen changed before the tap');
-  assert.ok(isRed(pixel(out, tap + 0.12, x, y)), 'the screen had not changed after the tap');
+  assert.ok(isRed(pixel(out, tap + 0.2, x, y)), 'the screen had not changed after the tap');
   assert.ok(pixel(out, 1, 20, 20).every((v) => v >= 254), `the background is not white: ${pixel(out, 1, 20, 20)}`);
   const cues = fs.readFileSync(path.join(tmp, 'output', 'demo.srt'), 'utf8');
   assert.match(cues, /2\n00:00:06,0\d\d --> 00:00:\d\d,\d+\nNow tap Open project\./);
@@ -94,9 +94,9 @@ test('render: a project can set its own frame rate and website', () => {
     const r = spawnSync(process.execPath, [path.join(__dirname, 'studio.js'), 'render', p, '--draft'], { encoding: 'utf8' });
     return { r, report: () => JSON.parse(fs.readFileSync(path.join(tmp, 'output', 'fps-draft-report.json'), 'utf8')) };
   };
-  const a = go({ fps: 60, website: 'example.org/learn' });
+  const a = go({ fps: 30, website: 'example.org/learn' });
   assert.equal(a.r.status, 0, a.r.stdout + a.r.stderr);
-  assert.equal(a.report().checks.find((c) => c.name === 'frame rate').value, '60');
+  assert.equal(a.report().checks.find((c) => c.name === 'frame rate').value, '30');
   assert.equal(a.report().website, 'example.org/learn');
   const out = path.join(tmp, 'output', 'fps-draft.mp4');
   assert.ok(!isRed(pixel(out, 0.9, 1400, 900)) && isRed(pixel(out, 1.1, 1400, 900)), 'the tap moved when the frame rate changed');
@@ -104,12 +104,12 @@ test('render: a project can set its own frame rate and website', () => {
   go({ website: 'example.org/learn' });
   const custom = closing();
   const b = go({});
-  assert.equal(b.report().fps, 30);
+  assert.equal(b.report().fps, 7);
   assert.equal(b.report().website, 'appdevforall.org');
   const standard = closing();
   const changed = custom.filter((v, i) => Math.abs(v - standard[i]) > 100).length; // text, not encoding noise
   assert.ok(changed > 500, `the website on the closing card did not change (${changed} pixels)`);
-  assert.match(go({ fps: 31 }).r.stderr, /"fps" must be one of: 24, 25, 30, 50, 60/);
+  assert.match(go({ fps: 31 }).r.stderr, /"fps" must be one of: 7, 10, 15, 30/);
 });
 
 test('render: missing narration and bad project files are refused with a clear message', () => {
@@ -123,7 +123,7 @@ test('render: missing narration and bad project files are refused with a clear m
 });
 
 test('timeline: slow footage delays the voice instead of speeding up', () => {
-  const pcm = new Float32Array(2 * 48000);
+  const pcm = new Float32Array(2 * studio.STYLE.audio.sampleRate);
   const q = { id: 'a', where: 'here', caption: 'Tap **Go**.', pcm, speechStart: 0, speechEnd: 2, footage: [{ phone: 1, speed: 1, from: 0, to: 6, taps: [{ at: 5, x: 1, y: 1, after: 1 }] }] };
   const tl = studio.buildTimeline({ segments: [{ type: 'step', sentences: [q] }] });
   const at = tl.segments[0].sentences[0].audioAt;

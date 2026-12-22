@@ -6,8 +6,8 @@ The renderer applies the first table by itself. The rest is up to you.
 
 | | |
 |---|---|
-| Video | 1920x1080, 30 frames a second (`fps` in the project file changes it for one video), H.264, MP4 |
-| Sound | AAC stereo 48 kHz, -16.5 LUFS, true peak -1.5 dB; music at one constant level under the voice |
+| Video | 1920x1080, 7 frames a second (`fps` in the project file changes it for one video), H.264, MP4 |
+| Sound | AAC mono, 24 kHz, 32 kbit/s, -16.5 LUFS, true peak -1.5 dB; music at one constant level under the voice |
 | Colors and font | Navy #233490, green #00be00, white background, Open Sans |
 | Step frame | Green label, navy title and caption on the left; phone on the right with its status bar cropped; small logo at the bottom left |
 | Two phones | Side by side and labelled; green cursor on the first, blue on the second |

@@ -37,7 +37,7 @@ Tidy home screen, notifications cleared, Do Not Disturb on, long screen timeout,
 
 ## Recording
 - One step per take, about 5 to 20 seconds, as one command file: `record_start`, `wait` 1000, the actions with waits between them, `wait` 2500, `record_stop`. Name takes by step.
-- Leave at least 1.5 seconds between taps, so that viewers can follow and the renderer has room.
+- Leave at least 1.5 seconds between taps, so that viewers can follow and the renderer has room. Scroll slowly and in short moves: videos run at 7 frames a second.
 - Type with `type_slow` and `ms` of 150 or more for anything the viewer must read or copy. Then wait 3 seconds with the finished text on screen.
 - Check that `bytes` in the `record_stop` result is above 0.
 - Retakes are cheap. If something went wrong, record again and delete or note the bad file.
