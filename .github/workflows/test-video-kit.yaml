@@ -1,0 +1,27 @@
+name: Test video kit
+on:
+  push:
+    paths: ['adfa-video-production/**', '.github/workflows/test-video-kit.yaml']
+  pull_request:
+    paths: ['adfa-video-production/**', '.github/workflows/test-video-kit.yaml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: adfa-video-production/kit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
