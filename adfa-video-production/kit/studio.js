@@ -477,34 +477,83 @@ function drawCursor(g, x, y, ring, color) {
 }
 
 // ---- sound --------------------------------------------------------------------
-function writeWav(file, pcm) {
+function writeWav(file, pcm, channels) {
   const h = Buffer.alloc(44);
   const bytes = pcm.length * 4;
-  h.write('RIFF', 0); h.writeUInt32LE(36 + bytes, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(3, 20); h.writeUInt16LE(1, 22);
-  h.writeUInt32LE(RATE, 24); h.writeUInt32LE(RATE * 4, 28); h.writeUInt16LE(4, 32); h.writeUInt16LE(32, 34); h.write('data', 36); h.writeUInt32LE(bytes, 40);
+  h.write('RIFF', 0); h.writeUInt32LE(36 + bytes, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(3, 20); h.writeUInt16LE(channels, 22);
+  h.writeUInt32LE(RATE, 24); h.writeUInt32LE(RATE * 4 * channels, 28); h.writeUInt16LE(4 * channels, 32); h.writeUInt16LE(32, 34); h.write('data', 36); h.writeUInt32LE(bytes, 40);
   fs.writeFileSync(file, Buffer.concat([h, Buffer.from(pcm.buffer, pcm.byteOffset, bytes)]));
 }
-function mixAudio(p, tl, tmp) {
-  const A = STYLE.audio;
-  const n = Math.round(tl.duration * RATE);
-  const mix = new Float32Array(n);
-  const add = (pcm, at, gain) => { const o = Math.round(at * RATE); for (let i = 0; i < pcm.length && o + i < n; i++) if (o + i >= 0) mix[o + i] += pcm[i] * gain(i); };
-  for (const s of tl.segments) for (const { q, audioAt } of s.sentences) add(q.pcm, audioAt, () => 1);
-  if (p.music) {
-    const f = p.at(p.music.file);
-    if (!fs.existsSync(f)) fail(`Music not found: ${p.music.file}`);
-    const { lufs } = loudness(f);
-    if (!Number.isFinite(lufs)) fail(`Music is silent: ${p.music.file}`);
-    const g = 10 ** ((A.musicLoudness - lufs) / 20);
-    const raw = ffOk(['-stream_loop', '-1', '-i', f, '-map', '0:a:0', '-t', String(tl.duration), '-ac', '1', '-ar', String(RATE), '-f', 'f32le', '-']);
-    const pcm = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length - (raw.length % 4)));
-    add(pcm, 0, (i) => g * Math.min(1, i / (A.musicFadeIn * RATE), (n - i) / (A.musicFadeOut * RATE)));
+// How far the music is raised above its level under the voice, in dB, as [seconds, dB] corners. The narration times are
+// known, so the music is already down when a line starts, and it stays down in gaps too short to rise and fall in.
+function musicCurve(tl, M) {
+  const speech = [];
+  for (const s of tl.segments) for (const { q, audioAt } of s.sentences) {
+    const from = audioAt + q.speechStart, to = audioAt + q.speechEnd, last = speech[speech.length - 1];
+    if (last && from - last.to < M.minGap) last.to = to; else speech.push({ from, to });
   }
+  const corners = [[0, speech.length && speech[0].from < M.minGap ? 0 : M.rise]];
+  speech.forEach(({ from, to }, i) => {
+    if (i || from >= M.minGap) corners.push([from - M.fallSeconds, M.rise], [from, 0]);
+    corners.push([to, 0], [to + M.riseSeconds, M.rise]);
+  });
+  return corners;
+}
+// The music in stereo, with its middle turned down to leave room there for the voice. The sides are untouched.
+function loadMusic(p, tl, M, warnings) {
+  const f = p.at(p.music.file);
+  if (!fs.existsSync(f)) fail(`Music not found: ${p.music.file}`);
+  const c = 10 ** (M.centerDb / 20);
+  // Left and right become middle and side, and back again. The dip is where consonants are.
+  const raw = ffOk(['-stream_loop', '-1', '-i', f, '-map', '0:a:0', '-t', String(tl.duration), '-af',
+    `aresample=${RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0-0.5*c1,equalizer=f=2000:t=q:w=0.7:g=${M.speechDipDb}:c=FL`, '-f', 'f32le', '-']);
+  const pcm = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length - (raw.length % 8)));
+  let middle = 0, side = 0;
+  for (let i = 0; i < pcm.length; i += 2) {
+    const m = pcm[i], s = pcm[i + 1];
+    middle += m * m; side += s * s;
+    pcm[i] = m * c + s; pcm[i + 1] = m * c - s;
+  }
+  const width = 10 * Math.log10(side / middle);
+  if (width < M.narrowDb) warnings.push(`${p.music.file} is mono or nearly so, so it cannot be kept apart from the voice; choose a stereo track`);
+  if (width > M.outOfPhaseDb) warnings.push(`${p.music.file} has left and right working against each other, so it nearly disappears on phones that play one channel; choose another track`);
+  return pcm;
+}
+function mixAudio(p, tl, tmp, warnings) {
+  const A = STYLE.audio, ch = A.channels;
+  const n = Math.round(tl.duration * RATE);
+  const mix = new Float32Array(n * ch);
   const wav = path.join(tmp, 'mix.wav'), out = path.join(tmp, 'final.wav');
-  writeWav(wav, mix);
+  // The voice is the same in every channel, which puts it exactly in the center.
+  for (const s of tl.segments) for (const { q, audioAt } of s.sentences) {
+    const o = Math.round(audioAt * RATE);
+    for (let i = Math.max(0, -o); i < q.pcm.length && o + i < n; i++) for (let k = 0; k < ch; k++) mix[(o + i) * ch + k] += q.pcm[i];
+  }
+  writeWav(wav, mix, ch);
+  const voice = loudness(wav).lufs;
+  if (p.music && A.music) {
+    const M = A.music;
+    const pcm = loadMusic(p, tl, M, warnings);
+    const f = path.join(tmp, 'music.wav');
+    writeWav(f, pcm, ch);
+    const music = loudness(f).lufs;
+    if (!Number.isFinite(music)) fail(`Music is silent: ${p.music.file}`);
+    // Set against the voice as recorded, so a quiet or loud narration keeps the same distance.
+    const low = (Number.isFinite(voice) ? voice : A.loudness) - M.belowVoice - music;
+    const corners = musicCurve(tl, M);
+    for (let i = 0, k = 0; i < n && i * ch < pcm.length; i++) {
+      const t = i / RATE;
+      while (k + 1 < corners.length && corners[k + 1][0] <= t) k++;
+      const [t0, d0] = corners[k], [t1, d1] = corners[k + 1] || [Infinity, d0];
+      const db = low + d0 + ((d1 - d0) * (t - t0)) / (t1 - t0);
+      const g = 10 ** (db / 20) * Math.min(1, t / M.fadeIn, (n - i) / RATE / M.fadeOut);
+      for (let c = 0; c < ch; c++) mix[i * ch + c] += pcm[i * ch + c] * g;
+    }
+    writeWav(wav, mix, ch);
+  }
+  if (!Number.isFinite(voice)) return wav; // a draft without narration
   let { lufs } = loudness(wav);
-  if (!Number.isFinite(lufs)) return wav; // a silent draft
-  // Fixed gain, then a limiter for the peaks: unlike dynamic loudness correction this keeps the music level constant.
+  // Fixed gain, then a limiter for the peaks: unlike dynamic loudness correction this leaves the planned music levels alone.
   let gain = A.loudness - lufs;
   for (let i = 0; i < 4; i++) {
     ffOk(['-y', '-i', wav, '-af', `volume=${gain.toFixed(2)}dB,aresample=192000,alimiter=limit=${(10 ** ((A.truePeak - 0.7) / 20)).toFixed(4)}:level=false,aresample=${RATE}`, '-c:a', 'pcm_f32le', out]);
@@ -573,7 +622,7 @@ async function render(file, { draft = false, youtube = false } = {}) {
   const live = [];
   let enc;
   try {
-    const wav = mixAudio(p, tl, tmp);
+    const wav = mixAudio(p, tl, tmp, warnings);
     const logo = trimmedLogo(await canvasLib.loadImage(path.join(KIT, 'assets', 'logo.png')));
     const main = canvasLib.createCanvas(W, H), g = main.getContext('2d');
     const back = canvasLib.createCanvas(W, H), bg = back.getContext('2d');
@@ -680,15 +729,16 @@ async function render(file, { draft = false, youtube = false } = {}) {
       sheet.forEach((s, i) => cg.drawImage(s, (i % cols) * 300, Math.floor(i / cols) * 660));
       fs.writeFileSync(base + '-taps.png', c.toBuffer('image/png'));
     }
-    const silent = missing.length === p.segments.reduce((n, s) => n + s.sentences.length, 0) && !p.music;
+    const silent = missing.length === p.segments.reduce((n, s) => n + s.sentences.length, 0);
     const checks = verify(base + '.mp4', tl, silent);
     const megabytes = +(fs.statSync(base + '.mp4').size / 1e6).toFixed(2);
     const report = { video: path.basename(base) + '.mp4', styleVersion: STYLE.version, fps: FPS, website: p.website || STYLE.products[p.product].website, computer: `${process.platform}-${process.arch}`, node: process.version, draft, youtube,
-      seconds: +tl.duration.toFixed(2), megabytes, checks, warnings, missingNarration: missing, music: p.music || null };
+      seconds: +tl.duration.toFixed(2), megabytes, checks, warnings, missingNarration: missing, music: (STYLE.audio.music && p.music) || null };
     fs.writeFileSync(base + '-report.json', JSON.stringify(report, null, 2));
     console.log(`\n${base}.mp4  (${tl.duration.toFixed(1)} s, ${megabytes} MB)`);
     for (const c of checks) console.log(`  ${c.ok ? 'ok  ' : 'FAIL'} ${c.name}: ${c.value}`);
     for (const w of warnings) console.log(`  warning: ${w}`);
+    if (p.music && !STYLE.audio.music) console.log('  The music is left out of this small file; only the --youtube copy has it.');
     if (missing.length) console.log(`  draft: ${missing.length} narration file(s) missing, silence used`);
     if (sheet.length) console.log(`  Look at ${path.basename(base)}-taps.png: the cursor must sit on the right control in every picture.`);
     if (checks.some((c) => !c.ok)) process.exitCode = 1;
@@ -787,4 +837,4 @@ async function main() {
   process.exitCode = 2;
 }
 if (require.main === module) main().catch((e) => { console.error(e instanceof UserError ? `\n${e.message}` : e); process.exit(1); });
-module.exports = { loadTools, loadVoice, font, parseMarkup, plain, buildTimeline, sourceTime, cursorAt, srt, stamp, STYLE };
+module.exports = { loadTools, loadVoice, font, parseMarkup, plain, buildTimeline, sourceTime, cursorAt, srt, stamp, musicCurve, loadMusic, STYLE };

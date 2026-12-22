@@ -11,7 +11,7 @@ const studio = require('./studio.js');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'adfa video ')); // the space is deliberate
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
-const run = (args) => { const r = spawnSync(ffmpeg, ['-v', 'error', '-y', ...args]); assert.equal(r.status, 0, r.stderr.toString()); return r.stdout; };
+const run = (args) => { const r = spawnSync(ffmpeg, ['-v', 'error', '-y', ...args], { maxBuffer: 1 << 28 }); assert.equal(r.status, 0, r.stderr.toString()); return r.stdout; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // A 1080x2400 "phone" that turns from grey to red at `tap` seconds, with a variable frame rate like scrcpy's.
@@ -21,9 +21,9 @@ function recording(name, tap, len) {
     '-fps_mode', 'vfr', '-c:v', 'libx264', '-preset', 'ultrafast', f]);
   return name;
 }
-function voice(name, len) {
+function voice(name, len, volume = 0.6) {
   fs.mkdirSync(path.join(tmp, 'audio'), { recursive: true });
-  run(['-f', 'lavfi', '-i', `sine=f=220:d=${len}`, '-af', 'tremolo=f=4:d=0.8,volume=0.6', path.join(tmp, 'audio', name)]);
+  run(['-f', 'lavfi', '-i', `sine=f=220:d=${len}`, '-af', `tremolo=f=4:d=0.8,volume=${volume}`, path.join(tmp, 'audio', name)]);
 }
 function pixel(video, t, x, y) {
   return [...run(['-i', video, '-vf', `crop=2:2:${x}:${y},fps=100:round=up,trim=start=${t},scale=1:1,format=rgb24`, '-frames:v', '1', '-f', 'rawvideo', '-'])];
@@ -57,9 +57,8 @@ test('fonts: bold and regular are different', () => {
 test('render: the tap lands just after its name, and the file meets the house settings', () => {
   recording('take.mkv', 1, 4);
   voice('01-1.wav', 2); voice('02-1.wav', 4); voice('02-2.wav', 2); voice('03-1.wav', 1.5);
-  run(['-f', 'lavfi', '-i', 'sine=f=90:d=3', path.join(tmp, 'music.wav')]);
   fs.writeFileSync(path.join(tmp, 'demo.json'), JSON.stringify({
-    product: 'cogo', title: 'Test Video', subtitle: 'A Test', music: { file: 'music.wav', source: 'generated', downloaded: '2026-12-22' },
+    product: 'cogo', title: 'Test Video', subtitle: 'A Test',
     segments: [
       { type: 'title', sentences: [{ caption: 'Welcome to this test.' }] },
       { type: 'step', label: 'Step 1 of 1', title: 'Open a Project', sentences: [
@@ -129,6 +128,68 @@ test('render: --youtube makes a separate higher-quality copy', () => {
   assert.ok(report('yt-youtube').megabytes > report('yt').megabytes);
   assert.ok(fs.existsSync(path.join(tmp, 'output', 'yt-youtube.srt')));
   assert.match(go('--youtub').stderr, /Unknown option: --youtub/);
+});
+
+// A stereo "track" shorter than the video: 300 Hz in the middle, 600 Hz on the left, 900 Hz on the right.
+function music(name, left = 'sin(1885*t)+sin(3770*t)', right = 'sin(1885*t)+sin(5655*t)') {
+  run(['-f', 'lavfi', '-i', `aevalsrc='0.2*(${left})|0.2*(${right})':s=48000:d=5`, path.join(tmp, name)]);
+  return { file: name, source: 'generated', downloaded: '2026-12-22' };
+}
+
+test('render: music is only in the --youtube copy, beside the voice and down before each line', () => {
+  const p = path.join(tmp, 'bed.json');
+  for (const n of ['a', 'b', 'c']) voice(`bed-${n}.wav`, 2, 0.1); // quiet: the distance must not depend on the recording level
+  const say = (n) => ({ caption: 'Go.', audio: `audio/bed-${n}.wav` });
+  fs.writeFileSync(p, JSON.stringify({ product: 'cogo', title: 'T', subtitle: 'S', music: music('bed.wav'), segments: [
+    { type: 'title', sentences: [say('a')] }, { type: 'step', title: 'T', sentences: [say('b'), say('c')] }, { type: 'closing' }] }));
+  const go = (...flags) => {
+    const r = spawnSync(process.execPath, [path.join(__dirname, 'studio.js'), 'render', p, ...flags], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const name = path.join(tmp, 'output', flags.length ? 'bed-youtube' : 'bed');
+    const raw = run(['-i', `${name}.mp4`, '-map', '0:a', '-ac', '2', '-ar', '48000', '-f', 'f32le', '-']);
+    const pcm = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
+    // Strength of one tone between two times; left and right are weighted by l and r.
+    const tone = (hz, from, to, l, r2) => {
+      let re = 0, im = 0, w = 0;
+      const a = Math.round(from * 48000), b = Math.round(to * 48000);
+      for (let i = a; i < b; i++) {
+        const h = 0.5 - 0.5 * Math.cos((2 * Math.PI * (i - a)) / (b - a)), v = h * (l * pcm[2 * i] + r2 * pcm[2 * i + 1]), x = (2 * Math.PI * hz * i) / 48000;
+        re += v * Math.cos(x); im += v * Math.sin(x); w += h;
+      }
+      return (2 * Math.hypot(re, im)) / w;
+    };
+    const power = (from, to) => { let s = 0; const a = Math.round(from * 48000) * 2, b = Math.round(to * 48000) * 2; for (let i = a; i < b; i++) s += pcm[i] ** 2; return (2 * s) / (b - a); };
+    return { r, tone, power, report: JSON.parse(fs.readFileSync(`${name}-report.json`, 'utf8')) };
+  };
+  const db = (x) => 20 * Math.log10(x);
+
+  const small = go();
+  assert.ok(db(small.tone(600, 1, 2, 1, 0) / small.tone(220, 1, 2, 1, 0)) < -50, 'the small file has music');
+  assert.match(small.r.stdout, /music is left out/);
+  assert.equal(small.report.music, null);
+
+  // Lines at 0.5-2.5, 6-8 and 8.7-10.7 s.
+  const yt = go('--youtube');
+  assert.equal(yt.report.music.file, 'bed.wav');
+  assert.deepEqual(yt.report.warnings, []);
+  assert.ok(db(yt.tone(220, 6.5, 7.5, 1, -1) / yt.tone(220, 6.5, 7.5, 1, 1)) < -40, 'the voice is not in the center');
+  const left = (from, to) => db(yt.tone(600, from, to, 1, 0));
+  const under = left(6.5, 7.5);
+  assert.ok(Math.abs(left(5.95, 6.15) - under) < 1, 'the music was not down when the line started');
+  assert.ok(Math.abs(left(8.1, 8.6) - under) < 1, 'the music rose in a short gap');
+  assert.ok(Math.abs(left(4, 5.4) - under - 9) < 1, `the music rose ${left(4, 5.4) - under} dB in a long gap`);
+  assert.ok(Math.abs(db(yt.tone(300, 4, 5.4, 0.5, 0.5) / yt.tone(600, 4, 5.4, 1, 0)) - db(0.5 / 0.75)) < 1, 'the middle of the music was not turned down');
+  const bed = [300, 600, 900].reduce((s, hz) => s + (yt.tone(hz, 6.5, 7.5, 1, 0) ** 2 + yt.tone(hz, 6.5, 7.5, 0, 1) ** 2) / 2, 0);
+  const distance = 10 * Math.log10(yt.power(6.5, 7.5) / bed);
+  assert.ok(Math.abs(distance - 20) < 2, `the music is ${distance} dB under the voice`);
+});
+
+test('music: tracks that cannot be kept apart from the voice are reported', () => {
+  studio.loadTools();
+  const problem = (track) => { const w = []; studio.loadMusic({ music: track, at: (f) => path.join(tmp, f) }, { duration: 2 }, studio.STYLE.youtube.audio.music, w); return w.join(); };
+  assert.equal(problem(music('wide.wav')), '');
+  assert.match(problem(music('mono.wav', 'sin(1885*t)', 'sin(1885*t)')), /mono or nearly so/);
+  assert.match(problem(music('phase.wav', 'sin(1885*t)', '-sin(1885*t)')), /against each other/);
 });
 
 test('render: missing narration and bad project files are refused with a clear message', () => {

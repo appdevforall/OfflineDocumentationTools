@@ -17,4 +17,12 @@ ElevenLabs is **not part of this skill**. Each person installs it separately and
 - Listen, and set `"after"` to the seconds into the audio file, such as `2.4`.
 
 ## Music
-Optional. Use a track that is free for commercial use, for example from Pixabay or the YouTube Audio Library, and record `source` and `downloaded` in the project file. The renderer requires both, so that the license can be shown if anyone questions it.
+Optional, and only in the `--youtube` copy. The normal small file never has music, even when the project file names a track, so the same project file makes both.
+
+The renderer places the voice in the center, keeps the music to the sides, and lowers the music before each line. Do not lower the music or mix it with the narration yourself.
+
+- Choose a real stereo track, without singing. The renderer warns if a track is mono or nearly so, or would disappear on a phone that plays one channel.
+- Listen to the finished copy twice: on headphones, and on a phone speaker, where the sides give no help. Every word must be easy to follow on both.
+- A track shorter than the video starts again from its beginning, which can be heard. Choose a longer one if you can.
+
+Use a track that is free for commercial use, for example from Pixabay or the YouTube Audio Library, and record `source` and `downloaded` in the project file. The renderer requires both, so that the license can be shown if anyone questions it.

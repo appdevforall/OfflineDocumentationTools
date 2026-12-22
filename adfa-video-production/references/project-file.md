@@ -31,7 +31,7 @@ Paths in `video.json` are relative to it.
 | `website` | Optional. Replaces the product's website on the closing card, for this video |
 | `fps` | Optional. Frames per second for this video: 7, 10, 15 or 30. Left out, it is 7, which keeps files small for viewers with little storage or bandwidth. The cursor and any scrolling or animation move in visible steps at 7; choose a higher rate only when the motion itself matters, and watch the whole video |
 | `phones`, `phoneLabels` | `2` and `["Sender", "Receiver"]` for a two-phone video |
-| `music` | Optional. All three fields are required if it is used |
+| `music` | Optional, and used only in the `--youtube` copy. All three fields are required if it is used |
 | `caption` | The sentence shown and spoken, with `**tap**` and `__read__` marks |
 | `voice` | Optional. What is spoken, if it is spelled differently |
 | `audio` | Optional. An audio file to use instead of the standard name |
@@ -51,6 +51,6 @@ The renderer holds the picture or delays the voice to line up taps. It never cha
 
 It writes `video.mp4`, `video.srt`, `video-taps.png` and `video-report.json`. The report records the style version and computer used, the technical checks, and the warnings. Drafts are marked DRAFT on screen.
 
-`--youtube` writes a separate copy, `video-youtube.mp4`, with its own `video-youtube.srt`: 30 frames a second whatever `fps` says, light compression, and 48 kHz stereo sound. Use it only for uploading. YouTube recompresses every video, so uploading the small file would lower the quality without saving viewers any data. Everywhere else, use the normal file.
+`--youtube` writes a separate copy, `video-youtube.mp4`, with its own `video-youtube.srt`: 30 frames a second whatever `fps` says, light compression, 48 kHz stereo sound, and the project's `music` if it has any. Use it only for uploading. YouTube recompresses every video, so uploading the small file would lower the quality without saving viewers any data. Everywhere else, use the normal file.
 
 Only Latin, Greek, Cyrillic and Hebrew letters can be drawn. Chinese, Hindi and Arabic videos need a font added to the kit first.
